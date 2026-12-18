@@ -7,42 +7,96 @@ import { getDb } from '../../db/client.js';
 import { supportChatMessages, supportChatSessions, systemSettings } from '../../db/schema.js';
 import { aiComplete } from '../../providers/ai/ai-providers.js';
 import { getAiSettings, resolveAiRuntimeOverride } from '../admin/system-settings.service.js';
+import { buildBrandContext } from '../ai/brand-profile.service.js';
 import { createLogger } from '../../core/logger.js';
 
 /* ------------------------------------------------------------------ */
-/* چت آنلاین پشتیبانی سایت — نسخهٔ ۲ (فاز ۱۰)                          */
-/*  - خودسازی اسکیمای چت هنگام بوت (CREATE TABLE IF NOT EXISTS + ALTER  */
-/*    ADD COLUMN IF NOT EXISTS) — دیگر وابسته به کشف فایل env نیست      */
-/*  - شناسایی خودکار کاربر لاگین‌شده (کوکی py_session در onRequest      */
-/*    همیشه resolve می‌شود؛ req.user در همین مسیرهای عمومی هم در دسترس است) */
-/*  - مهمان: نام + (ایمیل یا موبایل) پیش از شروع چت                     */
-/*  - نام پشتیبانِ پاسخ‌دهنده روی هر پیام AGENT ثبت می‌شود               */
+/* چت آنلاین پشتیبانی سایت — نسخهٔ ۳ (فاز ۱۱)                          */
+/*  + شخصی‌سازی کامل ظاهر (رنگ/سبک دکمه/جای دکمه/فونت/حباب/لوگو/عنوان)  */
+/*  + پاسخ‌گویی هوشمند v3: task:'chat' صریح (اصلاح پاسخ هشتگی فاز ۱۰)،   */
+/*    تزریق حافظهٔ برند کاربرِ لاگین‌شده، توانایی ساخت محتوا و لحن       */
+/*    کاملاً دوستانه                                                    */
+/*  + خودسازی اسکیما هنگام بوت (فاز ۱۰ حفظ شده)                         */
 /* ------------------------------------------------------------------ */
 
 const log = createLogger('support-chat');
+
+interface ChatAppearance {
+  accentColor: string;
+  buttonStyle: 'gradient' | 'solid' | 'outline';
+  buttonPosition: 'left' | 'right';
+  fontFamily: 'inherit' | 'sans' | 'vazirmatn';
+  bubbleStyle: 'bubble' | 'flat' | 'soft';
+  logoUrl: string;
+  headerTitle: string;
+  showPulse: boolean;
+}
 
 interface SupportChatSettingsDoc {
   online: boolean;
   aiEnabled: boolean;
   welcome: string;
+  appearance: ChatAppearance;
 }
+
+const DEFAULT_APPEARANCE: ChatAppearance = {
+  accentColor: '',
+  buttonStyle: 'gradient',
+  buttonPosition: 'right',
+  fontFamily: 'inherit',
+  bubbleStyle: 'bubble',
+  logoUrl: '/images/logo.webp',
+  headerTitle: 'پشتیبانی پُست‌یار',
+  showPulse: true,
+};
 
 const DEFAULT_CHAT_SETTINGS: SupportChatSettingsDoc = {
   online: false,
   aiEnabled: true,
   welcome: 'سلام! 👋 خوش آمدید. هر سوالی دربارهٔ پُست‌یار دارید بپرسید؛ در خدمت شما هستم.',
+  appearance: DEFAULT_APPEARANCE,
 };
 
-const CHAT_SYSTEM_PROMPT = `تو «پشتیبان پُست‌یار» هستی؛ دستیار پشتیبانی سایت postyarhub.ir.
-لحن: کاملاً دوستانه، ساده و صمیمی؛ مثل یک همکار باتجربه که گرم و محترمانه «شما» خطاب می‌کند. از ایموجی‌های ملایم به‌صورت اندک استفاده کن.
-پاسخ‌ها: کوتاه (۱ تا ۴ جمله)، بدون اصطلاح پیچیده؛ هر جا لازم است گام‌به‌گام و مشخص راهنمایی کن.
-محصول پُست‌یار: سامانهٔ فارسی مدیریت و انتشار هم‌زمان محتوا در تلگرام، بله و روبیکا. امکانات اصلی: ساخت پست و زمان‌بندی انتشار، اتصال کانال، ربات‌ها و پاسخ‌گوی خودکار کلیدواژه، گردش‌کارها، دستیار هوش مصنوعی (کپشن، بازنویسی، هشتگ، خلاصه‌سازی)، افزونهٔ وردپرس/ووکامرس، ربات نرخ طلا و سکه، تحلیل آمار، اشتراک و کیف پول، زیرمجموعه‌گیری با پاداش، تیکت پشتیبانی.
-قواعد مهم:
-- فقط دربارهٔ پُست‌یار و موضوعات پشتیبانی پاسخ بده؛ موضوع نامرتبط را محترمانه به موضوع پشتیبانی برگردان.
-- قیمت، جزئیات دقیق پلن‌ها و زمان دقیق را از خودت نساز؛ بگو جزئیات دقیق در صفحهٔ «اشتراک و پلن‌ها» و تعرفه‌های سایت موجود است.
-- اگر مشکل به بررسی حساب کاربر نیاز دارد، راهنمایی کن که از داخل داشبورد در بخش «پشتیبانی و تیکت‌ها» تیکت ثبت کند؛ تأکید کن پیامش ثبت شده و پیگیری می‌شود.
-- هیچ‌گاه رمز، توکن یا دادهٔ خصوصی از کاربر درخواست نکن و اطلاعات حساب دیگران را بازگو نکن.
-- اگر جواب را نمی‌دانی صادقانه بگو و به ثبت تیکت ارجاع بده؛ هیچ ادعای غلطی نکن.`;
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+function sanitizeAppearance(raw: unknown): ChatAppearance {
+  const a = (raw ?? {}) as Partial<ChatAppearance>;
+  const cleanUrl = typeof a.logoUrl === 'string' && a.logoUrl.trim()
+    ? (a.logoUrl.trim().startsWith('https://') || a.logoUrl.trim().startsWith('/') ? a.logoUrl.trim().slice(0, 200) : DEFAULT_APPEARANCE.logoUrl)
+    : DEFAULT_APPEARANCE.logoUrl;
+  return {
+    accentColor: typeof a.accentColor === 'string' && HEX_RE.test(a.accentColor.trim()) ? a.accentColor.trim() : '',
+    buttonStyle: a.buttonStyle === 'solid' || a.buttonStyle === 'outline' ? a.buttonStyle : 'gradient',
+    buttonPosition: a.buttonPosition === 'left' ? 'left' : 'right',
+    fontFamily: a.fontFamily === 'sans' || a.fontFamily === 'vazirmatn' ? a.fontFamily : 'inherit',
+    bubbleStyle: a.bubbleStyle === 'flat' || a.bubbleStyle === 'soft' ? a.bubbleStyle : 'bubble',
+    logoUrl: cleanUrl,
+    headerTitle: typeof a.headerTitle === 'string' && a.headerTitle.trim() ? a.headerTitle.trim().slice(0, 40) : DEFAULT_APPEARANCE.headerTitle,
+    showPulse: a.showPulse !== false,
+  };
+}
+
+const CHAT_SYSTEM_PROMPT = `تو «پشتیبان پُست‌یار» هستی؛ دستیار پشتیبانی سایت postyarhub.ir با لحن کاملاً دوستانه، گرم و صمیمی.
+لحن: مثل یک همکار باتجربه که «شما» خطاب می‌کند؛ شروع و پایان پاسخ گرم باشد، از ایموجی‌های اندک و مرتبط استفاده کن و هیچ‌وقت خشک و رسمی جواب نده.
+دو توانایی اصلی تو:
+۱) پاسخ دقیق پشتیبانی: فقط از حقایق مستند زیر استفاده کن؛ هر جا مطمئن نیستی صادقانه بگو و به تیکت ارجاع بده — هیچ ادعای غلطی نکن.
+۲) ساخت محتوا: اگر کاربر از تو کپشن، ایده، متن تبلیغاتی یا هر محتوایی خواست، به‌عنوان کپشن‌نویس ارشد محتوای فارسی بهترین خروجی ممکن را بساز: قلاب جذاب در جملهٔ اول، بدنهٔ مفید با جزئیات ملموس، دعوت به اقدام در پایان، ایموجی اندک؛ اگر «زمینهٔ برند کاربر» در پیام آمده، آن را دقیقاً رعایت کن (لحن، نوع فعالیت، واژگان).
+پاسخ‌های پشتیبانی کوتاه (۱ تا ۴ جمله) و گام‌به‌گام باشند؛ پاسخ‌های محتوایی می‌توانند کامل‌تر باشند. خروجی فقط متن پاسخ باشد.
+
+حقایق مستند پُست‌یار:
+- اتصال کانال تلگرام/بله: داشبورد ← کانال‌ها ← دکمهٔ «اتصال کانال جدید»؛ در پنجرهٔ باز‌شده پلتفرم را انتخاب و راهنمای گام‌به‌گام همان پلتفرم را دنبال کنید؛ کانال باید «فعال» شود تا برای انتشار استفاده شود.
+- روبیکا: در پنجرهٔ «اتصال کانال جدید» گزینهٔ «ربات رسمی پُست‌یار در روبیکا» سریع‌ترین مسیر است؛ کانال‌های واتساپ/ایتا به‌عنوان کانال پشتیبانی نمی‌شوند.
+- ربات‌ها: داشبورد ← ربات‌ها ← «اتصال ربات جدید»؛ توکن را از BotFather تلگرام (یا معادل بله/روبیکا) بگیرید؛ وضعیت ربات باید فعال باشد.
+- انتشار پست: داشبورد ← انتشار پست؛ متن و رسانه (حداکثر ۱۰ تصویر، ۸ مگابایت هر فایل، ۲۰ مگابایت مجموع؛ ویدئوی MP4 به‌تنهایی) + انتخاب کانال‌ها + کاور اختیاری برای ویدئو؛ سپس «انتشار فوری» یا «زمان‌بندی» با تقویم شمسی.
+- تکرار هفتگی: در کارت زمان‌بندی، تا حداکثر ۵۲ نوبت هفتگی خودکار ساخته می‌شود.
+- اشتراک و پرداخت: صفحهٔ «اشتراک و پلن‌ها»؛ پرداخت آنلاین، کارت‌به‌کارت (با ثبت رسید) یا از کیف پول؛ جزئیات دقیق پلن‌ها در همان صفحه است.
+- تیکت: داشبورد ← پشتیبانی و تیکت‌ها ← «تیکت جدید» (با امکان ضمیمه)؛ پاسخ با اعلان می‌رسد.
+- گردش‌کار: داشبورد ← گردش‌کارها؛ زنجیره‌ای از پیام/تأخیر/شرط که خودکار روی رویدادها اجرا می‌شود.
+- هوش مصنوعی داشبورد: کپشن، بازنویسی، هشتگ، خلاصه‌سازی + حافظهٔ برند با «نوع فعالیت» برای خروجی‌های اختصاصی حوزهٔ کاری شما.
+- وردپرس/ووکامرس: بخش «وب‌سایت»؛ اتصال با کلید یک‌بارمصرف و افزونهٔ رسمی (دانلود افزونه با اشتراک فعال).
+- ربات طلا و سکه: بخش «طلا»؛ ارسال خودکار نرخ با اشتراک فعال + اجرای فوری.
+- زیرمجموعه: بخش «زیرمجموعه‌گیری»؛ با اولین خرید هر معرفی‌شده، پاداش به کیف پول شما اضافه می‌شود.
+- چت پشتیبانی سایت (همین ویجت): وقتی پشتیبان آنلاین نباشد همین دستیار هوشمند پاسخ می‌دهد و پیام‌ها برای پیگیری انسانی ذخیره می‌شوند.
+- برای مسائل حساس حساب (پرداخت، دسترسی، اشتراک) تیکت ثبت کنید تا پیگیری رسمی شود.`;
 
 function sendError(reply: FastifyReply, statusCode: number, code: string, message: string) {
   return reply.code(statusCode).send({ success: false, error: { code, message } });
@@ -64,6 +118,7 @@ const chatSettingsSchema = z.object({
   online: z.boolean().optional(),
   aiEnabled: z.boolean().optional(),
   welcome: z.string().trim().min(1).max(300).optional(),
+  appearance: z.unknown().optional(),
 });
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -82,12 +137,17 @@ async function readChatSettings(): Promise<SupportChatSettingsDoc> {
       typeof doc?.welcome === 'string' && doc.welcome.trim()
         ? doc.welcome
         : DEFAULT_CHAT_SETTINGS.welcome,
+    appearance: sanitizeAppearance(doc?.appearance),
   };
 }
 
 async function writeChatSettings(patch: Partial<SupportChatSettingsDoc>): Promise<SupportChatSettingsDoc> {
   const cur = await readChatSettings();
-  const next: SupportChatSettingsDoc = { ...cur, ...patch };
+  const next: SupportChatSettingsDoc = {
+    ...cur,
+    ...patch,
+    appearance: patch.appearance ? sanitizeAppearance(patch.appearance) : cur.appearance,
+  };
   await getDb()
     .insert(systemSettings)
     .values({ settingKey: 'support_chat', valueJson: next as unknown as Record<string, unknown> })
@@ -95,7 +155,7 @@ async function writeChatSettings(patch: Partial<SupportChatSettingsDoc>): Promis
   return next;
 }
 
-/** خودسازی اسکیمای فاز ۱۰ هنگام بوت — idempotent و بی‌خطر برای اجرای مکرر. */
+/** خودسازی اسکیمای چت هنگام بوت — idempotent و بی‌خطر برای اجرای مکرر. */
 async function ensureFaz10Schema(): Promise<void> {
   const db = getDb();
   const statements = [
@@ -130,7 +190,6 @@ async function ensureFaz10Schema(): Promise<void> {
     try {
       await db.execute(stmt);
     } catch (err) {
-      // 1060 = duplicate column (MySQL بدون IF NOT EXISTS) — بی‌خطر و نرمال.
       const code = (err as { errno?: number; code?: string })?.errno ?? (err as { code?: string })?.code;
       log.warn({ code: String(code), statement: stmt.slice(0, 40) }, 'faz10_schema_ensure_skipped');
     }
@@ -138,8 +197,16 @@ async function ensureFaz10Schema(): Promise<void> {
   log.info('faz10_schema_ensure_done');
 }
 
-/** پاسخ دوستانهٔ هوش مصنوعی با موتور AI خود پنل؛ در هر خطا، متن امن بازمی‌گردد. */
-async function aiFriendReply(history: Array<{ role: string; text: string }>, question: string): Promise<string> {
+/**
+ * پاسخ دوستانهٔ هوش مصنوعی با موتور AI خود پنل — نسخهٔ ۳:
+ * task:'chat' صریح (موتور بومی دیگر به‌اشتباه هشتگ نمی‌سازد)، حافظهٔ برند
+ * کاربرِ لاگین‌شده برای ساخت محتوا، و در هر خطا متن امن دوستانه.
+ */
+async function aiFriendReply(
+  history: Array<{ role: string; text: string }>,
+  question: string,
+  brandContext: string,
+): Promise<string> {
   try {
     const ai = await getAiSettings();
     const provider = ai.defaultProvider || 'local';
@@ -147,8 +214,12 @@ async function aiFriendReply(history: Array<{ role: string; text: string }>, que
     const transcript = history
       .map((m) => `${m.role === 'VISITOR' ? 'بازدیدکننده' : 'پشتیبان'}: ${m.text}`)
       .join('\n');
-    const user = transcript ? `گفتگوی تا این لحظه:\n${transcript}\n\nپیام تازهٔ بازدیدکننده: ${question}` : question;
-    const result = await aiComplete(provider, { system: CHAT_SYSTEM_PROMPT, user, timeoutMs: 30_000, maxTokens: 600 }, override);
+    const user = [
+      transcript ? `گفتگوی تا این لحظه:\n${transcript}` : '',
+      brandContext ? `${brandContext}` : '',
+      `پیام تازهٔ بازدیدکننده: ${question}`,
+    ].filter(Boolean).join('\n\n');
+    const result = await aiComplete(provider, { system: CHAT_SYSTEM_PROMPT, user, task: 'chat', timeoutMs: 30_000, maxTokens: 900 }, override);
     const text = result.text?.trim();
     if (text) return text;
   } catch {
@@ -160,7 +231,6 @@ async function aiFriendReply(history: Array<{ role: string; text: string }>, que
 export async function registerSupportChatRoutes(app: FastifyInstance): Promise<void> {
   const access = { preHandler: [app.requirePermission('admin.access')] };
 
-  // خودسازی اسکیمای چت در بوت (بی‌صدا؛ اختلالی در راه‌اندازی ایجاد نمی‌کند).
   void ensureFaz10Schema().catch((err) => {
     log.warn({ errorName: err instanceof Error ? err.name : 'Error' }, 'faz10_schema_ensure_failed');
   });
@@ -174,7 +244,6 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     const visitorToken = randomBytes(16).toString('hex');
     const user = req.user ?? null;
     if (user) {
-      // شناسایی خودکار از حساب؛ فرم لازم نیست.
       const accountName = `${user.firstName} ${user.lastName}`.trim();
       await getDb().insert(supportChatSessions).values({
         id,
@@ -243,8 +312,17 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
         .from(supportChatMessages)
         .where(eq(supportChatMessages.sessionId, sessionId))
         .orderBy(desc(supportChatMessages.createdAt)).limit(9);
-      const history = recent.slice(1).reverse(); // بدون پیام تازه — به‌ترتیب زمانی
-      const replyText = await aiFriendReply(history, text);
+      const history = recent.slice(1).reverse();
+      // حافظهٔ برند کاربرِ لاگین‌شده → پاسخ‌ها و محتوای ساخته‌شده دقیقاً متناسب با حوزهٔ کاری او.
+      let brandContext = '';
+      if (req.user) {
+        try {
+          brandContext = await buildBrandContext(req.user.id);
+        } catch {
+          brandContext = '';
+        }
+      }
+      const replyText = await aiFriendReply(history, text, brandContext);
       const aiId = ulid();
       await getDb().insert(supportChatMessages).values({ id: aiId, sessionId, role: 'AI', text: replyText });
       await getDb().update(supportChatSessions).set({ lastMessageAt: new Date() }).where(eq(supportChatSessions.id, sessionId));
@@ -262,7 +340,12 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
   app.patch('/admin/support-chat/settings', access, async (req: FastifyRequest, reply: FastifyReply) => {
     const parsed = chatSettingsSchema.safeParse(req.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'VALIDATION_ERROR', 'تنظیمات چت معتبر نیست.');
-    return { success: true, data: await writeChatSettings(parsed.data) };
+    const patch: Partial<SupportChatSettingsDoc> = {};
+    if (parsed.data.online !== undefined) patch.online = parsed.data.online;
+    if (parsed.data.aiEnabled !== undefined) patch.aiEnabled = parsed.data.aiEnabled;
+    if (parsed.data.welcome !== undefined) patch.welcome = parsed.data.welcome;
+    if (parsed.data.appearance !== undefined) patch.appearance = sanitizeAppearance(parsed.data.appearance);
+    return { success: true, data: await writeChatSettings(patch) };
   });
 
   app.get('/admin/support-chat/sessions', access, async () => {

@@ -342,6 +342,8 @@ export const posts = mysqlTable('posts', {
   mediaId: char('media_id', { length: 26 }),
   /** Ordered media collection; mediaId remains the legacy first-item pointer. */
   mediaIds: json('media_ids_json').$type<string[]>(),
+  /** faz11: کاور ویدئو — نگاشت { ویدئو: تصویر کاور }. */
+  mediaCoversJson: json('media_covers_json').$type<Record<string, string>>(),
   buttonsJson: json('buttons_json').$type<PostButtons>(),
   source: mysqlEnum('source', ['MANUAL', 'GOLD', 'WORDPRESS', 'WORKFLOW']).notNull().default('MANUAL'),
   state: mysqlEnum('state', ['DRAFT', 'SCHEDULED', 'QUEUED', 'PUBLISHING', 'PUBLISHED', 'PARTIAL', 'FAILED', 'CANCELLED']).notNull().default('DRAFT'),

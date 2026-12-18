@@ -209,6 +209,7 @@ export default function PostNew() {
   const [editLoading, setEditLoading] = useState(false);
 
   const [mediaItems, setMediaItems] = useState<MediaDto[]>([]);
+  const [videoCover, setVideoCover] = useState<{ id: string; url: string } | null>(null);
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
 
@@ -589,6 +590,9 @@ export default function PostNew() {
     payload.mediaIds = selectedMediaIds;
     if (selectedMediaIds.length > 0) payload.mediaId = selectedMediaIds[0];
     else if (forUpdate) payload.mediaId = null;
+    const videoItem = mediaItems.find((item) => item.mime === 'video/mp4');
+    if (videoItem && videoCover) payload.mediaCovers = { [videoItem.id]: videoCover.id };
+    else if (forUpdate) payload.mediaCovers = null;
     const byChannel = selectedChannels.reduce<Record<string, Array<{ label: string; target: { type: ButtonRow['targetType']; value: string } }>>>((acc, channel) => {
       const rows = (buttonsByChannel[channel.id] ?? [])
         .map((row) => ({ label: row.label.trim(), target: { type: row.targetType, value: normalizeButtonTarget(row.targetType, row.value) } }))
@@ -610,7 +614,7 @@ export default function PostNew() {
     if (Object.keys(buttonsPayload).length > 0) payload.buttons = buttonsPayload;
     else if (forUpdate) payload.buttons = null;
     return payload;
-  }, [body, parseMode, title, mediaItems, selectedChannels, buttonsByChannel, footerTextByChannel, baleDisplayMode]);
+  }, [body, parseMode, title, mediaItems, selectedChannels, buttonsByChannel, footerTextByChannel, baleDisplayMode, videoCover]);
 
   const buildWebsitePayload = async (item: WebsiteDraftItem): Promise<Record<string, unknown>> => {
     const payload = buildPayload();
@@ -838,7 +842,7 @@ export default function PostNew() {
   }
 
   return (
-    <div className="py-post-new-layout py-post-new-v2">
+    <div className="py-post-new-layout py-post-new-v2 py-post-new-v3">
       <div className="py-post-new-heading">
         <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
           <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>{editMode ? 'ویرایش زمان‌بندی' : 'ساخت پست جدید'}</h1>
@@ -927,6 +931,51 @@ export default function PostNew() {
               </div>
             </div>
           )}
+          {mediaItems.some((item) => item.mime === 'video/mp4') && (
+            <div className="py-cover-slot">
+              {videoCover?.url ? (
+                <img src={videoCover.url} alt="کاور ویدئو" className="py-cover-slot__thumb" />
+              ) : (
+                <div className="py-cover-slot__empty">بدون کاور</div>
+              )}
+              <div style={{ display: 'grid', gap: 4, minWidth: 0, flex: 1 }}>
+                <strong style={{ fontSize: 12.5 }}>🖼 کاور ویدئو (اختیاری)</strong>
+                <span style={{ fontSize: 11.5, color: 'var(--text-2)', lineHeight: 1.8 }}>تصویری انتخاب کن تا به‌جای فریم اول، به‌عنوان پیش‌نمایش ویدئو در تلگرام و بله نمایش داده شود.</span>
+              </div>
+              <label className="btn btn-ghost" style={{ cursor: uploading ? 'wait' : 'pointer' }}>
+                {uploading ? <Spinner /> : videoCover ? 'تغییر کاور' : 'انتخاب کاور'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  disabled={uploading}
+                  onChange={(e) => {
+                    void (async () => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        const m = await uploadMedia(f);
+                        if (!m) return;
+                        let url = '';
+                        try {
+                          const acc = await api.get<{ url: string }>(`/api/v1/media/${m.id}/token`);
+                          url = acc.url;
+                        } catch {
+                          // پیش‌نمایش اختیاری است؛ کاور ثبت می‌ماند.
+                        }
+                        setVideoCover({ id: m.id, url });
+                        toast.success('کاور ویدئو ثبت شد.');
+                      } catch (err) {
+                        toast.error(errText(err));
+                      }
+                    })();
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {videoCover && <Button size="sm" variant="ghost" onClick={() => setVideoCover(null)}>حذف کاور</Button>}
+            </div>
+          )}
           {mediaItems.length < 10 && !mediaItems.some((item) => item.mime === 'video/mp4') && (
             <label className="btn btn-ghost" style={{ justifyContent: 'center', cursor: uploading ? 'wait' : 'pointer', marginTop: mediaItems.length ? 10 : 0 }}>
               {uploading ? <Spinner /> : mediaItems.length ? 'افزودن تصویر' : '📎 انتخاب تصویر یا ویدیو'}
@@ -949,7 +998,7 @@ export default function PostNew() {
           </div>
           <div className="py-post-new-channels">
       <Card pad="lg">
-        <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700 }}>انتخاب کانال‌های مقصد</h3>
+        <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۲</span>کانال‌های مقصد</h3>
         <div role="group" aria-label="کانال‌های مقصد" style={{ display: 'grid', gap: 10, gridTemplateColumns: 'minmax(0, 1fr)' }}>
           {activeChannels.map((ch) => (
             <label
@@ -979,21 +1028,29 @@ export default function PostNew() {
         <div className="py-post-new-secondary-column">
           <div className="py-post-new-channel-settings">
       <Card pad="lg">
-        <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 700 }}>دکمه‌ها و متن انتهایی اختصاصی کانال‌ها</h3>
+        <h3 style={{ margin: '0 0 4px', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۳</span>دکمه‌ها و متن انتهایی اختصاصی کانال‌ها</h3>
         <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.9 }}>
           متن اصلی را یک‌بار بنویسید؛ سپس برای هر کانال، متن یا لینک انتهایی جداگانه تنظیم کنید. متن انتهایی فقط به همان کانال افزوده می‌شود. دکمه‌ها و کتابخانهٔ ذخیره‌شدهٔ هر کانال هم مثل قبل مستقل هستند. برای تشخیص بهتر لینک، واردکردن نشانی کامل مانند https://example.com پیشنهاد می‌شود.
         </p>
         {selectedChannels.length > 0 && (
           <div style={{ display: 'grid', gap: 10, marginBottom: 14 }}>
             {selectedChannels.map((channel) => (
-              <ChannelFooterEditor
-                key={channel.id}
-                channel={channel}
-                value={footerTextByChannel[channel.id] ?? ''}
-                maxLength={MAX_CHANNEL_FOOTER}
-                disabled={publishing || scheduling}
-                onChange={(value) => setFooterTextByChannel((current) => ({ ...current, [channel.id]: value }))}
-              />
+              <details key={channel.id} className="py-ch-acc">
+                <summary>
+                  <span aria-hidden="true" className="py-ch-acc__dot" style={{ background: channel.platform === 'telegram' ? '#229ED9' : channel.platform === 'bale' ? '#33b0e5' : '#7c3aed' }} />
+                  <span className="py-ch-acc__title">{channel.title}</span>
+                  <span className="py-ch-acc__hint">متن انتهایی</span>
+                </summary>
+                <div className="py-ch-acc__body">
+                  <ChannelFooterEditor
+                    channel={channel}
+                    value={footerTextByChannel[channel.id] ?? ''}
+                    maxLength={MAX_CHANNEL_FOOTER}
+                    disabled={publishing || scheduling}
+                    onChange={(value) => setFooterTextByChannel((current) => ({ ...current, [channel.id]: value }))}
+                  />
+                </div>
+              </details>
             ))}
           </div>
         )}
@@ -1004,13 +1061,21 @@ export default function PostNew() {
         ) : (
           <div style={{ display: 'grid', gap: 12 }}>
             {selectedChannels.map((channel) => (
-              <ChannelButtonEditor
-                key={channel.id}
-                channel={channel}
-                rows={buttonsByChannel[channel.id] ?? []}
-                onRowsChange={(rows) => setButtonsByChannel((current) => ({ ...current, [channel.id]: rows }))}
-                onValidationError={setRowsError}
-              />
+              <details key={channel.id} className="py-ch-acc">
+                <summary>
+                  <span aria-hidden="true" className="py-ch-acc__dot" style={{ background: channel.platform === 'telegram' ? '#229ED9' : channel.platform === 'bale' ? '#33b0e5' : '#7c3aed' }} />
+                  <span className="py-ch-acc__title">{channel.title}</span>
+                  <span className="py-ch-acc__hint">دکمه‌ها</span>
+                </summary>
+                <div className="py-ch-acc__body">
+                  <ChannelButtonEditor
+                    channel={channel}
+                    rows={buttonsByChannel[channel.id] ?? []}
+                    onRowsChange={(rows) => setButtonsByChannel((current) => ({ ...current, [channel.id]: rows }))}
+                    onValidationError={setRowsError}
+                  />
+                </div>
+              </details>
             ))}
           </div>
         )}
@@ -1371,7 +1436,7 @@ export default function PostNew() {
       <Card pad="lg">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <div style={{ display: 'grid', gap: 3 }}>
-            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>⏰ زمان‌بندی انتشار</h3>
+            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۴</span>⏰ زمان‌بندی انتشار</h3>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)' }}>تاریخ و ساعت دقیق شمسی — فقط برای دکمهٔ «زمان‌بندی» استفاده می‌شود.</p>
           </div>
           {scheduledAt ? (
@@ -1436,10 +1501,17 @@ export default function PostNew() {
             </div>
           )}
         </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
-          {!editMode && <Button data-tour="post-publish" onClick={() => void publishNow()} loading={publishing}>🚀 انتشار فوری</Button>}
-          <Button data-tour="post-schedule" variant="soft" onClick={() => void schedule()} loading={scheduling}>{editMode ? 'ذخیره تغییرات زمان‌بندی' : '⏰ زمان‌بندی'}</Button>
-          {editMode && <Button variant="ghost" onClick={() => navigate(`/dashboard/posts/${editPostId}`)}>انصراف</Button>}
+        <div className="py-postbar" role="toolbar" aria-label="اقدامات انتشار">
+          <div className="py-postbar__info">
+            <span className="py-postbar__chip">{faNumber(selectedChannels.length)} کانال مقصد</span>
+            <span className="py-postbar__chip">{mediaItems.length > 0 ? (mediaItems.some((m) => m.mime === 'video/mp4') ? 'ویدئو پیوست' : `${faNumber(mediaItems.length)} تصویر`) : 'بدون رسانه'}</span>
+            <span className="py-postbar__chip">{scheduledAt ? `زمان‌بندی: ${faDateTime(scheduledAt)}` : 'انتشار فوری'}</span>
+          </div>
+          <div className="py-postbar__actions">
+            {!editMode && <Button data-tour="post-publish" onClick={() => void publishNow()} loading={publishing}>🚀 انتشار فوری</Button>}
+            <Button data-tour="post-schedule" variant="soft" onClick={() => void schedule()} loading={scheduling}>{editMode ? 'ذخیره تغییرات زمان‌بندی' : '⏰ زمان‌بندی'}</Button>
+            {editMode && <Button variant="ghost" onClick={() => navigate(`/dashboard/posts/${editPostId}`)}>انصراف</Button>}
+          </div>
         </div>
       </Card>
       </div>

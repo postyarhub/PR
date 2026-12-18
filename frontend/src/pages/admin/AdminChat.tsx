@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { Button, Card, PageLoading } from '../../components/ui';
 import { Toggle } from './shared';
 import { api } from '../../lib/api';
 import { faDateTime, faDateLong, faDigits } from '../../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* صندوق «چت پشتیبانی سایت» — نسخهٔ ۲ (فاز ۱۰) — پنل مدیریت             */
-/*  - بارگیری مقاوم: تنظیمات مستقل از فهرست گفتگوها                    */
-/*  - هویت کامل هر گفتگو: نام، تماس، نوع (حساب/مهمان)، تاریخ شمسی دقیق  */
-/*  - رشتهٔ پیام‌ها با تاریخ و ساعت دقیق شمسی + نام پشتیبان پاسخ‌دهنده   */
+/* صندوق «چت پشتیبانی سایت» — نسخهٔ ۳ (فاز ۱۱) — پنل مدیریت             */
+/*  + کارت «ظاهر و شخصی‌سازی»: رنگ اصلی، سبک دکمه، جای دکمه، فونت،      */
+/*    سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض — اعمال فوری روی ویجت     */
+/*  + بارگیری مقاوم (فاز ۱۰) + هویت کامل + تاریخ شمسی دقیق              */
 /* ------------------------------------------------------------------ */
 
 interface ChatMsg {
@@ -29,14 +29,37 @@ interface ChatSessionRow {
   messageCount: number;
 }
 
+export interface ChatAppearance {
+  accentColor: string;
+  buttonStyle: 'gradient' | 'solid' | 'outline';
+  buttonPosition: 'left' | 'right';
+  fontFamily: 'inherit' | 'sans' | 'vazirmatn';
+  bubbleStyle: 'bubble' | 'flat' | 'soft';
+  logoUrl: string;
+  headerTitle: string;
+  showPulse: boolean;
+}
+
 interface ChatSettings {
   online: boolean;
   aiEnabled: boolean;
   welcome: string;
+  appearance: ChatAppearance;
 }
 
 const ROLE_FA: Record<ChatMsg['role'], string> = { VISITOR: 'بازدیدکننده', AI: 'دستیار هوشمند', AGENT: 'پشتیبان' };
 const SOURCE_FA: Record<string, string> = { ACCOUNT: 'حساب کاربری', GUEST: 'مهمان سایت' };
+
+const DEFAULT_APPEARANCE: ChatAppearance = {
+  accentColor: '',
+  buttonStyle: 'gradient',
+  buttonPosition: 'right',
+  fontFamily: 'inherit',
+  bubbleStyle: 'bubble',
+  logoUrl: '/images/logo.webp',
+  headerTitle: 'پشتیبانی پُست‌یار',
+  showPulse: true,
+};
 
 const bubbleFor = (role: ChatMsg['role']): { alignSelf: string; background: string; color: string } =>
   role === 'VISITOR'
@@ -47,6 +70,7 @@ export default function AdminChat() {
   const [loading, setLoading] = useState(true);
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [welcomeInput, setWelcomeInput] = useState('');
+  const [appearance, setAppearance] = useState<ChatAppearance>(DEFAULT_APPEARANCE);
   const [sessions, setSessions] = useState<ChatSessionRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [thread, setThread] = useState<ChatMsg[]>([]);
@@ -61,12 +85,11 @@ export default function AdminChat() {
     setLoading(true);
     setSettingsError('');
     setSessionsError('');
-    // بارگیری مقاوم: هر بخش مستقل — اگر فهرست گفتگوها مشکل داشت، تنظیمات
-    // همچنان نمایش داده می‌شود (اشکال faz9: Promise.all هر دو را می‌بُرد).
     try {
       const s = await api.get<ChatSettings>('/admin/support-chat/settings');
       setSettings(s);
       setWelcomeInput(s.welcome);
+      setAppearance({ ...DEFAULT_APPEARANCE, ...(s.appearance ?? {}) });
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'بارگیری تنظیمات ناموفق بود.');
     }
@@ -74,7 +97,7 @@ export default function AdminChat() {
       const list = await api.get<{ items: ChatSessionRow[] }>('/admin/support-chat/sessions');
       setSessions(list.items);
     } catch (err) {
-      setSessions(err instanceof Error ? [] : []);
+      setSessions([]);
       setSessionsError(err instanceof Error ? err.message : 'بارگیری گفتگوها ناموفق بود.');
     }
     setLoading(false);
@@ -121,31 +144,43 @@ export default function AdminChat() {
         online: settings.online,
         aiEnabled: settings.aiEnabled,
         welcome: welcomeInput.trim() || undefined,
+        appearance,
       });
       setSettings(s);
+      setAppearance({ ...DEFAULT_APPEARANCE, ...(s.appearance ?? {}) });
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'ذخیرهٔ تنظیمات ناموفق بود.');
     } finally {
       setSavingSettings(false);
     }
-  }, [settings, welcomeInput]);
+  }, [settings, welcomeInput, appearance]);
 
   if (loading) return <PageLoading />;
+
+  const warnStyle: CSSProperties = {
+    background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)',
+    color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9,
+  };
+  const labelStyle: CSSProperties = { display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: 'var(--text)' };
+  const selectStyle: CSSProperties = {
+    borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-2)',
+    color: 'var(--text)', padding: '8px 11px', fontSize: 12.5, fontFamily: 'inherit',
+  };
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="adm-page-head">
         <h2>چت پشتیبانی سایت</h2>
-        <p>گفتگوی آنلاین با بازدیدکنندگان سایت؛ وقتی پشتیبان آنلاین نباشد، هوش مصنوعی با لحن دوستانه پاسخ می‌دهد. تاریخ و ساعت همهٔ رویدادها شمسی و دقیق است.</p>
+        <p>گفتگوی آنلاین با بازدیدکنندگان سایت؛ وقتی پشتیبان آنلاین نباشد، هوش مصنوعی با لحن دوستانه پاسخ می‌دهد و حتی محتوا می‌سازد. تاریخ و ساعت همهٔ رویدادها شمسی و دقیق است.</p>
       </div>
 
-      {settingsError && <div role="alert" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9 }}>{settingsError}</div>}
-      {sessionsError && <div role="alert" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9 }}>فهرست گفتگوها: {sessionsError}</div>}
+      {settingsError && <div role="alert" style={warnStyle}>{settingsError}</div>}
+      {sessionsError && <div role="alert" style={warnStyle}>فهرست گفتگوها: {sessionsError}</div>}
 
       {settings && (
-        <Card pad="lg" className="adm-chat-settings">
-          <div data-tour="admchat-settings" style={{ display: 'grid', gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <Card pad="lg">
+          <div data-tour="admchat-settings" style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Toggle checked={settings.online} onChange={(v) => setSettings({ ...settings, online: v })} label="پشتیبان آنلاین است" />
                 <span style={{ fontSize: 13, fontWeight: 700 }}>پشتیبان آنلاین است</span>
@@ -168,6 +203,105 @@ export default function AdminChat() {
                 }}
               />
             </label>
+
+            <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 12, display: 'grid', gap: 12 }}>
+              <strong style={{ fontSize: 13.5 }}>🎨 ظاهر و شخصی‌سازی ویجت چت</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                <label style={labelStyle}>
+                  رنگ اصلی (حاشیهٔ رنگ سایت یا هر رنگ دلخواه)
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input
+                      type="color"
+                      value={appearance.accentColor || '#4f6ef7'}
+                      onChange={(e) => setAppearance({ ...appearance, accentColor: e.target.value })}
+                      aria-label="انتخاب رنگ اصلی چت"
+                      style={{ width: 44, height: 34, borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface)', padding: 3, cursor: 'pointer' }}
+                    />
+                    <input
+                      value={appearance.accentColor}
+                      onChange={(e) => setAppearance({ ...appearance, accentColor: e.target.value.trim() })}
+                      placeholder="خالی = رنگ برند سایت"
+                      dir="ltr"
+                      maxLength={7}
+                      aria-label="کد رنگ اصلی"
+                      style={selectStyle}
+                    />
+                  </div>
+                </label>
+                <label style={labelStyle}>
+                  سبک دکمهٔ شناور
+                  <select value={appearance.buttonStyle} onChange={(e) => setAppearance({ ...appearance, buttonStyle: e.target.value as ChatAppearance['buttonStyle'] })} style={selectStyle}>
+                    <option value="gradient">گرادیان (پیشنهادی)</option>
+                    <option value="solid">تک‌رنگ</option>
+                    <option value="outline">خط‌دار (Outline)</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
+                  جای دکمه
+                  <select value={appearance.buttonPosition} onChange={(e) => setAppearance({ ...appearance, buttonPosition: e.target.value as ChatAppearance['buttonPosition'] })} style={selectStyle}>
+                    <option value="right">پایین چپ (RTL — پیش‌فرض)</option>
+                    <option value="left">پایین راست</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
+                  فونت گفتگو
+                  <select value={appearance.fontFamily} onChange={(e) => setAppearance({ ...appearance, fontFamily: e.target.value as ChatAppearance['fontFamily'] })} style={selectStyle}>
+                    <option value="inherit">فونت سایت (پیش‌فرض)</option>
+                    <option value="vazirmatn">وزیرمتن</option>
+                    <option value="sans">سیستمی (Sans)</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
+                  سبک حباب‌های پیام
+                  <select value={appearance.bubbleStyle} onChange={(e) => setAppearance({ ...appearance, bubbleStyle: e.target.value as ChatAppearance['bubbleStyle'] })} style={selectStyle}>
+                    <option value="bubble">حباب دم‌دار (پیشنهادی)</option>
+                    <option value="soft">گرد و نرم</option>
+                    <option value="flat">مربع مدرن</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
+                  عنوان هدر گفتگو
+                  <input
+                    value={appearance.headerTitle}
+                    onChange={(e) => setAppearance({ ...appearance, headerTitle: e.target.value })}
+                    maxLength={40}
+                    aria-label="عنوان هدر گفتگو"
+                    style={selectStyle}
+                  />
+                </label>
+                <label style={labelStyle}>
+                  نشانی تصویر لوگو
+                  <input
+                    value={appearance.logoUrl}
+                    onChange={(e) => setAppearance({ ...appearance, logoUrl: e.target.value })}
+                    placeholder="/images/logo.webp"
+                    dir="ltr"
+                    maxLength={200}
+                    aria-label="نشانی لوگوی چت"
+                    style={selectStyle}
+                  />
+                </label>
+                <div style={labelStyle}>
+                  حلقهٔ نبض دکمه
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Toggle checked={appearance.showPulse} onChange={(v) => setAppearance({ ...appearance, showPulse: v })} label="حلقهٔ نبض" />
+                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{appearance.showPulse ? 'روشن' : 'خاموش'}</span>
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>پیش‌نمایش لوگو:</span>
+                <img
+                  src={appearance.logoUrl || '/images/logo.webp'}
+                  alt="پیش‌نمایش لوگو"
+                  style={{ width: 38, height: 38, borderRadius: 999, objectFit: 'cover', border: '1px solid var(--border)' }}
+                  onError={(e) => { e.currentTarget.style.opacity = '0.3'; }}
+                />
+                <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>پیش‌نمایش رنگ:</span>
+                <span aria-hidden="true" style={{ width: 38, height: 26, borderRadius: 8, display: 'inline-block', border: '1px solid var(--border)', background: appearance.accentColor || 'var(--brand)' }} />
+              </div>
+            </div>
+
             <div>
               <Button onClick={() => void saveSettings()} loading={savingSettings}>ذخیرهٔ تنظیمات چت</Button>
             </div>
@@ -222,7 +356,7 @@ export default function AdminChat() {
               </div>
               <Button size="sm" variant="ghost" onClick={() => void openThread(selected)}>تازه‌سازی گفتگو</Button>
             </div>
-            {threadError && <div role="alert" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9 }}>{threadError}</div>}
+            {threadError && <div role="alert" style={warnStyle}>{threadError}</div>}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 340, overflowY: 'auto' }}>
               {thread.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--text-2)' }}>پیامی نیست.</div>}
               {thread.map((m) => (

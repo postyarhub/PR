@@ -36,6 +36,7 @@ export interface CreatePostInput {
   parseMode?: ParseMode;
   /** Ordered media collection; mediaId is retained as a legacy fallback. */
   mediaIds?: string[];
+  mediaCovers?: Record<string, string> | null;
   mediaId?: string;
   buttons?: PostButtons;
   source?: 'MANUAL' | 'WORDPRESS';
@@ -55,6 +56,7 @@ export interface UpdateScheduledPostInput {
   parseMode?: ParseMode;
   mediaId: string | null;
   mediaIds?: string[];
+  mediaCovers?: Record<string, string> | null;
   buttons?: PostButtons | null;
   channelIds: string[];
   scheduledAt: Date;
@@ -147,7 +149,8 @@ async function resolvePostMediaIds(
   tenantId: string,
   requestedMediaIds: string[] | undefined,
   legacyMediaId: string | null | undefined,
-): Promise<{ mediaIds: string[]; mediaId: string | null }> {
+  requestedCovers: Record<string, string> | null | undefined,
+): Promise<{ mediaIds: string[]; mediaId: string | null; mediaCovers: Record<string, string> | null }> {
   const requested = requestedMediaIds !== undefined
     ? requestedMediaIds
     : legacyMediaId ? [legacyMediaId] : [];
@@ -155,7 +158,7 @@ async function resolvePostMediaIds(
   if (mediaIds.length > 10) {
     throw new AppError(ERR.VALIDATION('برای هر پست حداکثر ۱۰ تصویر قابل انتخاب است.'));
   }
-  if (mediaIds.length === 0) return { mediaIds: [], mediaId: null };
+  if (mediaIds.length === 0) return { mediaIds: [], mediaId: null, mediaCovers: null };
 
   const rows = await getDb()
     .select({ id: media.id, mime: media.mime, sizeBytes: media.sizeBytes })
@@ -175,7 +178,25 @@ async function resolvePostMediaIds(
   if (videos.length > 0 && (videos.length !== 1 || mediaIds.length !== 1)) {
     throw new AppError(ERR.VALIDATION('ویدئو را باید به‌تنهایی ارسال کنید؛ در یک پست نمی‌توان ویدئو را با تصاویر ترکیب کرد.'));
   }
-  return { mediaIds, mediaId: mediaIds[0] ?? null };
+  // faz11: اعتبارسنجی کاورهای ویدئو — هر کاور باید تصویریِ متعلق به همان حساب باشد.
+  let mediaCovers: Record<string, string> | null = null;
+  const coverEntries = Object.entries(requestedCovers ?? {}).filter(
+    ([videoId, coverId]) => mediaIds.includes(videoId) && coverId !== videoId,
+  );
+  if (coverEntries.length > 0) {
+    const coverIds = [...new Set(coverEntries.map(([, coverId]) => coverId))];
+    const coverRows = await getDb()
+      .select({ id: media.id, mime: media.mime })
+      .from(media)
+      .where(and(eq(media.tenantId, tenantId), inArray(media.id, coverIds)));
+    const validCovers = new Set(coverRows.filter((row) => row.mime.startsWith('image/')).map((row) => row.id));
+    const cleaned: Record<string, string> = {};
+    for (const [videoId, coverId] of coverEntries) {
+      if (validCovers.has(coverId)) cleaned[videoId] = coverId;
+    }
+    if (Object.keys(cleaned).length > 0) mediaCovers = cleaned;
+  }
+  return { mediaIds, mediaId: mediaIds[0] ?? null, mediaCovers };
 }
 
 function ensurePublishableState(state: string): void {
@@ -192,9 +213,10 @@ export async function createPost(tenantId: string, input: CreatePostInput, meta:
   }
   assertFooterLengths(body, input.buttons);
 
-  const resolvedMedia = await resolvePostMediaIds(tenantId, input.mediaIds, input.mediaId);
+  const resolvedMedia = await resolvePostMediaIds(tenantId, input.mediaIds, input.mediaId, input.mediaCovers);
   const mediaIds = resolvedMedia.mediaIds;
   const mediaId = resolvedMedia.mediaId;
+  const mediaCovers = resolvedMedia.mediaCovers;
   if (!body && mediaIds.length === 0) {
     throw new AppError(ERR.VALIDATION('پست باید حداقل متن یا رسانه داشته باشد.'));
   }
@@ -222,6 +244,7 @@ export async function createPost(tenantId: string, input: CreatePostInput, meta:
     parseMode: input.parseMode ?? 'NONE',
     mediaId,
     mediaIds: mediaIds.length ? mediaIds : null,
+    mediaCoversJson: mediaCovers,
     buttonsJson: input.buttons ?? null,
     source: input.source ?? 'MANUAL',
     state: 'DRAFT',
@@ -374,6 +397,7 @@ export async function materializeNextRecurrenceInstance(
     parseMode: 'NONE' | 'HTML' | 'MARKDOWN';
     mediaId: string | null;
     mediaIds: string[] | null;
+    mediaCoversJson: Record<string, string> | null;
     buttonsJson: unknown;
     source: 'MANUAL' | 'GOLD' | 'WORDPRESS' | 'WORKFLOW';
     scheduledAt: Date;
@@ -400,6 +424,7 @@ export async function materializeNextRecurrenceInstance(
       parseMode: source.parseMode,
       mediaId: source.mediaId,
       mediaIds: source.mediaIds,
+      mediaCoversJson: source.mediaCoversJson,
       buttonsJson: (source.buttonsJson ?? null) as typeof posts.$inferInsert['buttonsJson'],
       source: source.source,
       state: 'SCHEDULED',
@@ -580,9 +605,10 @@ export async function updateScheduledPost(
     throw new AppError(ERR.VALIDATION('زمان انتشار باید در آینده باشد.'));
   }
 
-  const resolvedMedia = await resolvePostMediaIds(tenantId, input.mediaIds, input.mediaId);
+  const resolvedMedia = await resolvePostMediaIds(tenantId, input.mediaIds, input.mediaId, input.mediaCovers);
   const mediaIds = resolvedMedia.mediaIds;
   const mediaId = resolvedMedia.mediaId;
+  const mediaCovers = resolvedMedia.mediaCovers;
   if (!body && mediaIds.length === 0) {
     throw new AppError(ERR.VALIDATION('پست باید حداقل متن یا رسانه داشته باشد.'));
   }
@@ -660,6 +686,7 @@ export async function updateScheduledPost(
         parseMode: input.parseMode ?? 'NONE',
         mediaId,
         mediaIds: mediaIds.length ? mediaIds : null,
+        mediaCoversJson: mediaCovers,
         buttonsJson: input.buttons ?? null,
         scheduledAt: requestedTime,
         ...(input.recurrence !== undefined

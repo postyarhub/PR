@@ -789,6 +789,7 @@ export default function Analytics() {
         {/* KPI 3: Overall Success Rate */}
         <Card className="analytics-kpi analytics-kpi--ring">
           <div className="analytics-kpi__top">
+            <div className="analytics-kpi__glyph">🎯</div>
             <RingGauge
               value={successRate}
               tone={successRate >= 90 ? 'success' : successRate >= 70 ? 'brand' : 'danger'}

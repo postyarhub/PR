@@ -91,12 +91,16 @@ const buttonsSchema = z.object({
     .optional(),
 });
 
+const ulid26 = z.string().regex(/^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/);
+const mediaCoversSchema = z.record(ulid26, ulid26);
+
 const createPostSchema = z.object({
   title: z.string().max(190).optional(),
   body: z.string().max(4000).optional(),
   parseMode: z.enum(['NONE', 'HTML', 'MARKDOWN']).optional(),
   mediaId: z.string().min(10).max(26).optional(),
-  mediaIds: z.array(z.string().regex(/^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/)).max(10).optional(),
+  mediaIds: z.array(ulid26).max(10).optional(),
+  mediaCovers: mediaCoversSchema.optional(),
   buttons: buttonsSchema.optional(),
 });
 
@@ -113,8 +117,9 @@ const updateScheduledPostSchema = z.object({
   title: z.string().max(190).nullable().optional(),
   body: z.string().max(4000),
   parseMode: z.enum(['NONE', 'HTML', 'MARKDOWN']).optional(),
-  mediaId: z.string().regex(/^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/).nullable(),
-  mediaIds: z.array(z.string().regex(/^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/)).max(10).optional(),
+  mediaId: ulid26.nullable(),
+  mediaIds: z.array(ulid26).max(10).optional(),
+  mediaCovers: mediaCoversSchema.nullable().optional(),
   buttons: buttonsSchema.nullable(),
   channelIds: z.array(z.string().regex(/^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/)).min(1).max(20),
   scheduledAt: z.coerce.date(),

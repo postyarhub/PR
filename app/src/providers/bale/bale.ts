@@ -176,12 +176,13 @@ export class BaleAdapter implements ProviderAdapter {
       const fields: Record<string, string> = { chat_id: chatId };
       if (input.text) fields.caption = input.text;
       if (replyMarkup) fields.reply_markup = JSON.stringify(replyMarkup);
-      const { status, data } = await httpMultipartJson<BaleResponse<{ message_id: number }>>(`${BASE}/bot${token}/${method}`, fields, {
-        fieldName: input.kind === 'photo' ? 'photo' : 'video',
-        filename: input.mediaFilename ?? (input.kind === 'photo' ? 'postyar.jpg' : 'postyar.mp4'),
-        contentType: input.mediaMime ?? (input.kind === 'photo' ? 'image/jpeg' : 'video/mp4'),
-        data: input.mediaBuffer,
-      }, 45_000).catch((err) => {
+      const mediaFiles = input.kind === 'video' && input.thumbnail
+        ? [
+            { fieldName: 'video', filename: input.mediaFilename ?? 'postyar.mp4', contentType: input.mediaMime ?? 'video/mp4', data: input.mediaBuffer },
+            { fieldName: 'thumbnail', filename: input.thumbnail.filename, contentType: input.thumbnail.mime, data: input.thumbnail.buffer },
+          ]
+        : { fieldName: input.kind === 'photo' ? 'photo' : 'video', filename: input.mediaFilename ?? (input.kind === 'photo' ? 'postyar.jpg' : 'postyar.mp4'), contentType: input.mediaMime ?? (input.kind === 'photo' ? 'image/jpeg' : 'video/mp4'), data: input.mediaBuffer };
+      const { status, data } = await httpMultipartJson<BaleResponse<{ message_id: number }>>(`${BASE}/bot${token}/${method}`, fields, mediaFiles, 45_000).catch((err) => {
         if (err && typeof err === 'object' && 'providerClass' in err && 'userMessageFa' in err) throw err;
         if (err instanceof HttpJsonParseError) {
           throw mapHttpToProviderError(err.status, `HTTP ${err.status} ${err.contentType || ''}`, err);

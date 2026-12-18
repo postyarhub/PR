@@ -13,7 +13,7 @@ import { emitEvent } from '../core/events.js';
 import { createLogger } from '../core/logger.js';
 import { resolveUniqueDeliveryButtons, type ResolvedDeliveryButton } from '../core/delivery-buttons.js';
 import { composeBaleCaptionWithLinks, convertHtmlToBaleMarkdown, normalizeBaleMarkdown, resolveBaleDisplayMode } from '../core/bale-formatting.js';
-import { readMediaBuffer, readProviderPhotoJpeg } from '../modules/media/media.service.js';
+import { readMediaBuffer, readProviderPhotoJpeg, readVideoThumbnailJpeg } from '../modules/media/media.service.js';
 import { createWorker } from '../queue/connection.js';
 import { loadEnv } from '../config/env.js';
 import { enqueue } from '../queue/queues.js';
@@ -423,6 +423,23 @@ async function deliverPost(targetId: string): Promise<void> {
       }
     }
 
+    // faz11: کاور ویدئو — برای ویدئوی تنها، تصویر کاور به‌عنوان thumbnail ارسال می‌شود.
+    let videoThumbnail: { buffer: Buffer; filename: string; mime: string } | null = null;
+    if (mediaPayloads.length === 1 && mediaPayloads[0]!.kind === 'video') {
+      const coverId = post.mediaCoversJson?.[mediaIds[0] ?? ''];
+      if (coverId) {
+        try {
+          const [coverRow] = await getDb().select().from(media).where(and(eq(media.id, coverId), eq(media.tenantId, post.tenantId))).limit(1);
+          if (coverRow && coverRow.mime.startsWith('image/')) {
+            const thumb = await readVideoThumbnailJpeg(coverRow);
+            if (thumb.length <= 200 * 1024) videoThumbnail = { buffer: thumb, filename: `postyar-cover-${coverRow.id}.jpg`, mime: 'image/jpeg' };
+          }
+        } catch {
+          // کاور اختیاری است؛ خطای آن هرگز ارسال ویدئو را متوقف نمی‌کند.
+        }
+      }
+    }
+
     const baleDisplayMode = resolveBaleDisplayMode(buttons.baleDisplayMode);
     const useBaleCaptionLinks = platform === 'bale' && baleDisplayMode === 'caption_links' && inlineButtons.length > 0;
 
@@ -474,6 +491,7 @@ async function deliverPost(targetId: string): Promise<void> {
           mediaFilename: item.filename,
           mediaMime: item.mime,
           kind: item.kind,
+          thumbnail: videoThumbnail ?? undefined,
         });
         if (composed.overflowText) {
           try {
@@ -582,6 +600,7 @@ async function deliverPost(targetId: string): Promise<void> {
             mediaFilename: item.filename,
             mediaMime: item.mime,
             kind: item.kind,
+            thumbnail: videoThumbnail ?? undefined,
           });
           if (index === 0) firstResult = sent;
         } catch (err) {

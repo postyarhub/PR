@@ -1,19 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useAuth } from '../lib/auth';
 import { faDigits } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* ویجت «چت آنلاین پشتیبانی سایت» — نسخهٔ ۲ (فاز ۱۰)                    */
-/*  - دکمهٔ شناور مدرن با گرادیان برند سایت، حلقهٔ نبض، نشان پیام تازه    */
-/*  - کاربر لاگین‌شده: بدون فرم؛ چت‌بات او را از حسابش شناسایی می‌کند     */
-/*  - بازدیدکنندهٔ مهمان: پیش از شروع چت، نام و (ایمیل یا موبایل) می‌گیرد */
-/*  - وقتی پشتیبان آنلاین نیست، هوش مصنوعی دوستانه خودکار پاسخ می‌دهد    */
-/*  - پیام‌های پشتیبان انسانی با polling سبک دریافت می‌شود               */
+/* ویجت «چت آنلاین پشتیبانی سایت» — نسخهٔ ۳ (فاز ۱۱)                    */
+/*  الهام از ویجت‌های مدرن (mu.chat و مشابه‌ها):                        */
+/*  - کاملاً قابل شخصی‌سازی از پنل مدیریت: رنگ اصلی، سبک دکمه، جای دکمه،  */
+/*    فونت، سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض                     */
+/*  - لوگوی رسمی سایت به‌عنوان تصویر پشتیبان (پیش‌فرض /images/logo.webp)  */
+/*  - FAB مدرن با راهنمای شناور (tooltip)، نشان خوانده‌نشده، انیمیشن‌ها   */
+/*  - فرم مشخصات برای مهمان + شناسایی خودکار کاربر لاگین‌شده (فاز ۱۰)    */
 /* ------------------------------------------------------------------ */
 
 const API = '/api/v1/support-chat';
 const LS_KEY = 'postyar.chat.v1';
 const LS_WHO = 'postyar.chat.who';
+export const DEFAULT_CHAT_LOGO = '/images/logo.webp';
 
 interface ChatMsg {
   id: string;
@@ -28,12 +30,24 @@ interface SessionRef {
   visitorToken: string;
 }
 
+export interface ChatAppearance {
+  accentColor?: string;
+  buttonStyle?: 'gradient' | 'solid' | 'outline';
+  buttonPosition?: 'left' | 'right';
+  fontFamily?: 'inherit' | 'sans' | 'vazirmatn';
+  bubbleStyle?: 'bubble' | 'flat' | 'soft';
+  logoUrl?: string | null;
+  headerTitle?: string | null;
+  showPulse?: boolean;
+}
+
 interface ChatStatus {
   online: boolean;
   aiEnabled: boolean;
   welcome: string;
   authenticated?: boolean;
   displayName?: string | null;
+  appearance?: ChatAppearance | null;
 }
 
 interface Who {
@@ -44,7 +58,7 @@ interface Who {
 const SUGGESTIONS = [
   'چطور کانال تلگرامم را وصل کنم؟',
   'تعرفه‌ها و پلن‌های پُست‌یار چطور است؟',
-  'زمان‌بندی انتشار هفتگی چگونه کار می‌کند؟',
+  'یک کپشن تبلیغاتی برای محصولم بنویس',
 ];
 
 function loadRef(): SessionRef | null {
@@ -98,6 +112,18 @@ function faClock(iso: string): string {
 const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v.trim());
 const isPhone = (v: string) => /^(\+?98|0)?9\d{9}$/.test(v.replace(/[\s-]/g, ''));
 
+const FONT_STACKS: Record<NonNullable<ChatAppearance['fontFamily']>, string> = {
+  inherit: 'inherit',
+  sans: "system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif",
+  vazirmatn: "Vazirmatn, Vazir, 'Noto Sans Arabic', system-ui, sans-serif",
+};
+
+const BUBBLE_RADIUS: Record<NonNullable<ChatAppearance['bubbleStyle']>, { visitor: string; other: string }> = {
+  bubble: { visitor: '16px 16px 4px 16px', other: '16px 16px 16px 4px' },
+  flat: { visitor: '8px', other: '8px' },
+  soft: { visitor: '18px', other: '18px' },
+};
+
 export default function SupportChatWidget({ lifted = false }: { lifted?: boolean }) {
   const { me } = useAuth();
   const authenticated = !!me?.user;
@@ -118,6 +144,20 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
   const listRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<SessionRef | null>(loadRef());
 
+  const ap = status?.appearance ?? null;
+  const accent = (ap?.accentColor ?? '').trim();
+  const hasAccent = /^#[0-9a-fA-F]{6}$/.test(accent);
+  const brand = hasAccent ? accent : 'var(--brand)';
+  const brandDeep = hasAccent ? `color-mix(in srgb, ${accent} 68%, #221a4e)` : '#7c3aed';
+  const brandSoft = hasAccent ? `color-mix(in srgb, ${accent} 10%, transparent)` : 'var(--brand-soft)';
+  const buttonStyle = ap?.buttonStyle ?? 'gradient';
+  const side = ap?.buttonPosition ?? 'right';
+  const panelFont = FONT_STACKS[ap?.fontFamily ?? 'inherit'];
+  const bubbleRadius = BUBBLE_RADIUS[ap?.bubbleStyle ?? 'bubble'];
+  const logoUrl = (ap?.logoUrl ?? '').trim() || DEFAULT_CHAT_LOGO;
+  const headerTitle = (ap?.headerTitle ?? '').trim() || 'پشتیبانی پُست‌یار';
+  const showPulse = ap?.showPulse !== false;
+
   // کاربر لاگین‌شده همیشه «شناخته‌شده» است؛ فرم مشخصات فقط برای مهمانِ ناشناس است.
   const needsIntro = !authenticated && !who;
 
@@ -126,6 +166,22 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     if (csrfToken) h['x-csrf-token'] = csrfToken;
     return h;
   }, [csrfToken]);
+
+  const fetchStatus = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}/status`);
+      const json = (await res.json()) as { success: boolean; data?: ChatStatus };
+      if (json.success && json.data) setStatus(json.data);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // وضعیت در اولین بارگذاری صفحه هم گرفته می‌شود تا ظاهرِ شخصی‌سازی‌شده و
+  // وضعیت پشتیبان، حتی پیش از باز کردن گفتگو اعمال شود.
+  useEffect(() => {
+    void fetchStatus();
+  }, [fetchStatus]);
 
   const ensureSession = useCallback(async (): Promise<SessionRef | null> => {
     if (sessionRef.current) return sessionRef.current;
@@ -140,7 +196,6 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         return json.data;
       }
       if (res.status === 401 || res.status === 403 || (json.error && /نشست|CSRF/i.test(json.error.message ?? ''))) {
-        // نشست منقضی شده — یک‌بار بدون وابستگی تلاش می‌کنیم تا پیام خطای دقیق بیاید.
         setFormError('لطفاً صفحه را تازه‌سازی کنید و دوباره تلاش نمایید.');
       }
     } catch {
@@ -163,18 +218,11 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     }
   }, [ensureSession]);
 
-  // وضعیت + پیام‌ها در اولین باز شدن؛ سپس polling سبک تا وقتی باز است.
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
     void (async () => {
-      try {
-        const res = await fetch(`${API}/status`);
-        const json = (await res.json()) as { success: boolean; data?: ChatStatus };
-        if (alive && json.success && json.data) setStatus(json.data);
-      } catch {
-        /* ignore */
-      }
+      await fetchStatus();
       await refresh();
       if (alive) setLoaded(true);
     })();
@@ -185,9 +233,8 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
       alive = false;
       window.clearInterval(t);
     };
-  }, [open, refresh]);
+  }, [open, refresh, fetchStatus]);
 
-  // شمارش پیام‌های خوانده‌نشده وقتی پنل بسته است.
   useEffect(() => {
     if (open) setSeenCount(msgs.length);
   }, [open, msgs.length]);
@@ -256,16 +303,22 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
       : 'پاسخ‌گوی هوشمند — شبانه‌روزی';
   const welcome = status?.welcome || 'سلام! 👋 خوش آمدید. هر سوالی دربارهٔ پُست‌یار دارید بپرسید؛ در خدمت شما هستم.';
 
+  const fabBg = buttonStyle === 'outline'
+    ? 'var(--surface)'
+    : buttonStyle === 'solid'
+      ? brand
+      : `linear-gradient(135deg, ${brand} 0%, ${brandDeep} 100%)`;
+  const fabColor = buttonStyle === 'outline' ? brand : '#fff';
+  const fabBorder = buttonStyle === 'outline' ? `2px solid ${brand}` : 'none';
+
   const chatBubble = (m: ChatMsg, key: string) => (
     <div key={key} style={{ display: 'grid', gap: 2, justifyItems: m.role === 'VISITOR' ? 'flex-start' : 'flex-end', maxWidth: '88%', alignSelf: m.role === 'VISITOR' ? 'flex-end' : 'flex-start' }}>
       <div
         style={{
-          borderRadius: 14, padding: '9px 13px', fontSize: 12.5, lineHeight: 1.9,
+          borderRadius: bubbleRadius.visitor, padding: '9px 13px', fontSize: 12.5, lineHeight: 1.9,
           whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-          background: m.role === 'VISITOR' ? 'var(--brand)' : 'var(--surface-2)',
+          background: m.role === 'VISITOR' ? brand : 'var(--surface-2)',
           color: m.role === 'VISITOR' ? '#fff' : 'var(--text)',
-          borderBottomRightRadius: m.role === 'VISITOR' ? 4 : 14,
-          borderBottomLeftRadius: m.role === 'VISITOR' ? 14 : 4,
         }}
       >
         {m.text}
@@ -277,12 +330,17 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     </div>
   );
 
+  const sideStyle: CSSProperties = side === 'left' ? { insetInlineStart: 18 } : { insetInlineEnd: 18 };
+
   return (
     <>
       <style>{`
         @keyframes py-chat-pop { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
-        @keyframes py-fab-pulse { 0% { box-shadow: 0 0 0 0 rgba(79,110,247,0.42); } 70% { box-shadow: 0 0 0 14px rgba(79,110,247,0); } 100% { box-shadow: 0 0 0 0 rgba(79,110,247,0); } }
+        @keyframes py-fab-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, ${brand} 42%, transparent); } 70% { box-shadow: 0 0 0 14px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
         @keyframes py-dot-blink { 0%,80%,100% { transform: scale(0.6); opacity: 0.4; } 40% { transform: scale(1); opacity: 1; } }
+        .py-chat-fab:hover .py-chat-fab__tip { opacity: 1; transform: translateX(0); pointer-events: auto; }
+        .py-chat-fab__tip { opacity: 0; pointer-events: none; transition: all .18s ease; }
+        @media (hover: none), (max-width: 640px) { .py-chat-fab__tip { display: none; } }
       `}</style>
 
       <button
@@ -292,12 +350,12 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         aria-label={open ? 'بستن گفتگوی پشتیبانی' : 'گفتگوی آنلاین پشتیبانی'}
         onClick={() => setOpen((v) => !v)}
         style={{
-          position: 'fixed', bottom: lifted ? 86 : 18, insetInlineEnd: 18, zIndex: 44, width: 58, height: 58,
-          borderRadius: 999, border: 'none', background: 'linear-gradient(135deg, var(--brand) 0%, #7c3aed 100%)',
-          color: '#fff', cursor: 'pointer', boxShadow: '0 12px 30px rgba(79,110,247,0.40)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          animation: open ? 'none' : 'py-fab-pulse 2.6s ease-out infinite',
-          transition: 'transform .16s ease',
+          position: 'fixed', bottom: lifted ? 86 : 18, zIndex: 44, width: 58, height: 58,
+          borderRadius: 999, border: fabBorder, background: fabBg,
+          color: fabColor, cursor: 'pointer', boxShadow: '0 12px 30px rgba(9,16,38,0.30)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible',
+          ...(showPulse && !open ? { animation: `py-fab-pulse 2.6s ease-out infinite` } : {}),
+          transition: 'transform .16s ease', ...sideStyle,
         }}
         onMouseEnter={(e) => { e.currentTarget.style.transform = 'scale(1.06)'; }}
         onMouseLeave={(e) => { e.currentTarget.style.transform = 'scale(1)'; }}
@@ -307,9 +365,32 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
         ) : (
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-          </svg>
+          <img
+            src={logoUrl}
+            alt=""
+            aria-hidden="true"
+            style={{
+              width: 34, height: 34, borderRadius: 999, objectFit: 'cover',
+              background: buttonStyle === 'outline' ? 'transparent' : 'rgba(255,255,255,0.92)',
+              padding: buttonStyle === 'outline' ? 0 : 4,
+            }}
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
+        )}
+        {!open && (
+          <span
+            className="py-chat-fab__tip"
+            aria-hidden="true"
+            style={{
+              position: 'absolute', top: '50%', transform: `translateX(${side === 'left' ? 10 : -10}px) translateY(-50%)`,
+              [side === 'left' ? 'left' : 'right']: '70px',
+              background: 'var(--surface)', color: 'var(--text)', border: '1px solid var(--border)',
+              borderRadius: 10, padding: '6px 11px', fontSize: 11.5, fontWeight: 800, whiteSpace: 'nowrap',
+              boxShadow: '0 8px 22px rgba(9,16,38,0.22)',
+            } as CSSProperties}
+          >
+            💬 گفتگو با پشتیبانی
+          </span>
         )}
         {!open && unread > 0 && (
           <span
@@ -332,31 +413,33 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
           role="dialog"
           aria-label="گفتگوی پشتیبانی پُست‌یار"
           style={{
-            position: 'fixed', bottom: lifted ? 152 : 84, insetInlineEnd: 18, zIndex: 44,
+            position: 'fixed', bottom: lifted ? 152 : 84, zIndex: 44,
             width: 'min(94vw, 380px)', height: 'min(70vh, 540px)', borderRadius: 20,
             background: 'var(--surface)', border: '1px solid var(--border)',
             boxShadow: '0 28px 70px rgba(9,16,38,0.38)', display: 'flex', flexDirection: 'column', overflow: 'hidden',
+            fontFamily: panelFont,
             animation: 'py-chat-pop .22s cubic-bezier(0.2,0.8,0.3,1)',
+            ...sideStyle,
           }}
         >
           <div
             style={{
               padding: '13px 16px', display: 'flex', alignItems: 'center', gap: 11,
-              background: 'linear-gradient(135deg, var(--brand) 0%, #7c3aed 100%)', color: '#fff',
+              background: `linear-gradient(135deg, ${brand} 0%, ${brandDeep} 100%)`, color: '#fff',
             }}
           >
             <span
               aria-hidden="true"
               style={{
-                width: 40, height: 40, borderRadius: 999, background: 'rgba(255,255,255,0.18)',
-                border: '1.5px solid rgba(255,255,255,0.45)', display: 'flex', alignItems: 'center',
-                justifyContent: 'center', fontSize: 17, fontWeight: 900, flex: '0 0 auto',
+                width: 40, height: 40, borderRadius: 999, background: 'rgba(255,255,255,0.92)',
+                border: '1.5px solid rgba(255,255,255,0.55)', display: 'flex', alignItems: 'center',
+                justifyContent: 'center', overflow: 'hidden', flex: '0 0 auto',
               }}
             >
-              پ
+              <img src={logoUrl} alt="" style={{ width: 30, height: 30, objectFit: 'cover', borderRadius: 999 }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
             </span>
             <span style={{ minWidth: 0, display: 'grid', gap: 2 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 800 }}>پشتیبانی پُست‌یار</span>
+              <span style={{ fontSize: 13.5, fontWeight: 800 }}>{headerTitle}</span>
               <span style={{ fontSize: 10.5, opacity: 0.92, display: 'flex', alignItems: 'center', gap: 5 }}>
                 <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 999, background: online ? '#4ade80' : '#fbbf24', display: 'inline-block' }} />
                 {online ? 'پشتیبان آنلاین است' : agentTitle}
@@ -378,7 +461,16 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
               style={{ flex: 1, display: 'grid', gap: 12, alignContent: 'center', padding: '20px 22px', overflowY: 'auto' }}
             >
               <div style={{ textAlign: 'center', display: 'grid', gap: 6 }}>
-                <span aria-hidden="true" style={{ fontSize: 30 }}>💬</span>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 56, height: 56, margin: '0 auto', borderRadius: 999, overflow: 'hidden',
+                    border: `2px solid ${brand}`, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    background: 'var(--surface-2)',
+                  }}
+                >
+                  <img src={logoUrl} alt="" style={{ width: 40, height: 40, objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                </span>
                 <strong style={{ fontSize: 14.5 }}>قبل از شروع گفتگو</strong>
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)', lineHeight: 1.9 }}>
                   برای اینکه بهتر کمکتان کنیم، نام و یک راه ارتباطی بگذارید؛ اگر هم ترجیح می‌دهید ناشناس بمانید، این فیلدها را می‌توانید خالی بگذارید و فقط سراغ «دستیار هوشمند» بروید.
@@ -409,7 +501,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
               {formError && <div role="alert" style={{ fontSize: 11.5, color: '#ef4444', fontWeight: 700 }}>{formError}</div>}
               <button
                 type="submit"
-                style={{ border: 'none', background: 'linear-gradient(135deg, var(--brand) 0%, #7c3aed 100%)', color: '#fff', borderRadius: 12, padding: '11px 16px', fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}
+                style={{ border: 'none', background: fabBg, color: fabColor, borderRadius: 12, padding: '11px 16px', fontSize: 13.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}
               >
                 شروع گفتگو 💬
               </button>
@@ -418,19 +510,19 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
             <>
               <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 10, background: 'var(--surface)' }}>
                 {loaded && msgs.length === 0 && (
-                  <div style={{ alignSelf: 'flex-start', maxWidth: '88%', background: 'var(--surface-2)', color: 'var(--text)', borderRadius: 14, borderBottomLeftRadius: 4, padding: '9px 13px', fontSize: 12.5, lineHeight: 1.9 }}>
+                  <div style={{ alignSelf: 'flex-start', maxWidth: '88%', background: 'var(--surface-2)', color: 'var(--text)', borderRadius: bubbleRadius.other, padding: '9px 13px', fontSize: 12.5, lineHeight: 1.9 }}>
                     {welcome}
                   </div>
                 )}
                 {msgs.map((m) => chatBubble(m, m.id))}
                 {busy && (
-                  <div style={{ alignSelf: 'flex-start', background: 'var(--surface-2)', borderRadius: 14, borderBottomLeftRadius: 4, padding: '10px 14px', display: 'flex', gap: 5, alignItems: 'center' }} aria-label="دستیار در حال نوشتن پاسخ">
+                  <div style={{ alignSelf: 'flex-start', background: 'var(--surface-2)', borderRadius: bubbleRadius.other, padding: '10px 14px', display: 'flex', gap: 5, alignItems: 'center' }} aria-label="دستیار در حال نوشتن پاسخ">
                     {[0, 1, 2].map((i) => (
                       <span
                         key={i}
                         aria-hidden="true"
                         style={{
-                          width: 7, height: 7, borderRadius: 999, background: 'var(--brand)',
+                          width: 7, height: 7, borderRadius: 999, background: brand,
                           animation: 'py-dot-blink 1.2s infinite', animationDelay: `${i * 0.18}s`,
                         }}
                       />
@@ -445,7 +537,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
                         type="button"
                         onClick={() => setText(s)}
                         style={{
-                          border: '1px dashed var(--brand)', background: 'var(--brand-soft)', color: 'var(--brand)',
+                          border: `1px dashed ${brand}`, background: brandSoft, color: hasAccent ? accent : 'var(--brand)',
                           fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '6px 11px', cursor: 'pointer', fontFamily: 'inherit',
                         }}
                       >
@@ -476,8 +568,8 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
                   disabled={busy || !text.trim()}
                   aria-label="ارسال پیام"
                   style={{
-                    width: 44, borderRadius: 12, border: 'none', background: 'linear-gradient(135deg, var(--brand) 0%, #7c3aed 100%)',
-                    color: '#fff', cursor: busy || !text.trim() ? 'not-allowed' : 'pointer', opacity: busy || !text.trim() ? 0.55 : 1,
+                    width: 44, borderRadius: 12, border: 'none', background: fabBg,
+                    color: fabColor, cursor: busy || !text.trim() ? 'not-allowed' : 'pointer', opacity: busy || !text.trim() ? 0.55 : 1,
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                   }}
                 >

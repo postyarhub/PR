@@ -45,6 +45,8 @@ export interface SendMediaInput extends SendTextInput {
   mediaFilename?: string;
   mediaMime?: string;
   kind: 'photo' | 'video';
+  /** faz11: کاور ویدئو (پارامتر thumbnail در sendVideo تلگرام/بله). */
+  thumbnail?: { buffer: Buffer; filename: string; mime: string };
 }
 
 export interface SendMediaGroupInput extends SendTextInput {

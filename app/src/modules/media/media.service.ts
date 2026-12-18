@@ -477,3 +477,13 @@ export async function readProviderPhotoJpeg(row: MediaRow): Promise<Buffer> {
   const bytes = await readMediaBuffer(row);
   return sharp(bytes).rotate().jpeg({ quality: 88, progressive: true }).toBuffer();
 }
+
+/**
+ * faz11: کاور ویدئو — بندانگشتی استاندارد پلتفرم‌ها (تا ۳۲۰ پیکسل، JPEG).
+ * تلگرام و بله برای sendVideo یک thumbnail تا ~۲۰۰ کیلوبایت می‌پذیرند.
+ */
+export async function readVideoThumbnailJpeg(row: MediaRow): Promise<Buffer> {
+  if (!row.mime.startsWith('image/')) throw new AppError(ERR.VALIDATION('رسانهٔ تصویر نیست.'));
+  const bytes = await readMediaBuffer(row);
+  return sharp(bytes).rotate().resize(320, 320, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+}

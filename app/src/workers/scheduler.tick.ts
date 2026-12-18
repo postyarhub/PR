@@ -77,6 +77,7 @@ export async function runDeliveryRecoveryTick(now = new Date()): Promise<Deliver
           parseMode: posts.parseMode,
           mediaId: posts.mediaId,
           mediaIds: posts.mediaIds,
+          mediaCoversJson: posts.mediaCoversJson,
           buttonsJson: posts.buttonsJson,
           source: posts.source,
           scheduledAt: posts.scheduledAt,
