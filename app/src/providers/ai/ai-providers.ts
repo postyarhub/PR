@@ -10,6 +10,10 @@ export interface AiCompletionInput {
   timeoutMs?: number;
   /** Structured task hint (P5 / AI-TASK-01): 'caption' | 'rewrite' | 'hashtags' | 'summary'. */
   task?: string;
+  /** فاز ۱۴: تاریخچهٔ اخیر گفتگو — فقط موتور بومی برای پیگیری زمینه‌ای مصرف می‌کند. */
+  chatHistory?: Array<{ role: string; text: string }>;
+  /** فاز ۱۴: دانش سفارشی ادمین — فقط موتور بومی برای تطبیق موضوع مصرف می‌کند. */
+  chatKb?: Array<{ questions: string[]; answer: string }>;
 }
 export type AiResponseSource = 'provider' | 'local' | 'local-fallback';
 export interface AiCompletionResult {

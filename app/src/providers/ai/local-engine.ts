@@ -31,6 +31,10 @@ export interface LocalAiInput {
   maxTokens?: number;
   /** Structured task hint (P5): 'caption' | 'rewrite' | 'hashtags' | 'summary'. */
   task?: string;
+  /** فاز ۱۴: تاریخچهٔ اخیر گفتگو برای پیگیری زمینه‌ای. */
+  chatHistory?: Array<{ role: string; text: string }>;
+  /** فاز ۱۴: دانش سفارشی ادمین — اولویت بالاتر از دانش پایه. */
+  chatKb?: Array<{ questions: string[]; answer: string }>;
 }
 
 export interface LocalAiResult {
@@ -391,28 +395,87 @@ const CHAT_FAQ_KB: ReadonlyArray<{ keywords: string[]; answer: string }> = [
   },
 ];
 
-function pickFaqAnswer(normalizedQuestion: string): string | null {
-  let best: { score: number; answer: string } | null = null;
-  for (const entry of CHAT_FAQ_KB) {
-    let score = 0;
-    for (const kw of entry.keywords) {
-      if (normalizedQuestion.includes(normalizeFa(kw))) score += kw.length >= 5 ? 2 : 1;
-    }
-    if (score > (best?.score ?? 0)) best = { score, answer: entry.answer };
+/** فاز ۱۴: مترادف‌های فارسی — «وصل کنم» مثل «اتصال» امتیاز می‌گیرد و بالعکس. */
+const CHAT_SYNONYMS: Readonly<Record<string, ReadonlyArray<string>>> = {
+  'اتصال': ['وصل', 'متصل', 'افزودن'],
+  'تعرفه': ['قیمت', 'هزینه', 'پلن', 'اشتراک', 'پرداخت'],
+  'ربات': ['بات', 'توکن', 'botfather'],
+  'کانال': ['چنل', 'پلتفرم'],
+  'انتشار': ['پست', 'ارسال'],
+  'زمان‌بندی': ['زمانبندی', 'تقویم', 'موعود'],
+  'گردش‌کار': ['اتوماسیون', 'خودکار'],
+  'وردپرس': ['وب‌سایت', 'ووکامرس', 'woocommerce'],
+  'کیف پول': ['موجودی', 'اعتبار'],
+  'زیرمجموعه': ['معرفی', 'دعوت', 'پاداش'],
+};
+
+function chatQueryTokens(normalizedQuestion: string): string[] {
+  const base = normalizedQuestion.split(/[^\p{L}\p{N}\u200c]+/u).filter((t) => t.length >= 2);
+  const expanded = new Set<string>(base);
+  for (const t of base) {
+    const syn = CHAT_SYNONYMS[t];
+    if (syn) for (const s of syn) expanded.add(normalizeFa(s));
   }
-  return best && best.score >= 2 ? best.answer : null;
+  return [...expanded];
 }
 
-/** فاز ۱۱: پاسخ‌گوی گفتگوی موتور بومی — لحن دوستانه + دانش مستند + ساخت محتوا. */
-function generateChatAnswer(question: string, systemPrompt: string): string {
+function scoreChatEntry(tokens: string[], questions: string[], keywords: string[]): number {
+  let score = 0;
+  const joined = tokens.join(' ');
+  for (const kw of keywords) {
+    const nkw = normalizeFa(kw);
+    if (nkw && joined.includes(nkw)) score += nkw.length >= 5 ? 2 : 1;
+  }
+  for (const q of questions) {
+    const qTokens = normalizeFa(q).split(/[^\p{L}\p{N}\u200c]+/u).filter((t) => t.length >= 3);
+    for (const qt of qTokens) if (tokens.includes(qt)) score += 2;
+  }
+  return score;
+}
+
+/** بهترین موضوع دانش — دانش سفارشی ادمین در اولویت، سپس پایگاه دانش پایه. */
+function matchChatTopic(
+  normalizedQuestion: string,
+  customKb?: Array<{ questions: string[]; answer: string }>,
+): { answer: string; label: string } | null {
+  const tokens = chatQueryTokens(normalizedQuestion);
+  let best: { score: number; answer: string; label: string } | null = null;
+  for (const e of customKb ?? []) {
+    const score = scoreChatEntry(tokens, e.questions, e.questions);
+    if (score >= 2 && score > (best?.score ?? 0)) best = { score, answer: e.answer, label: e.questions[0] ?? '' };
+  }
+  for (const entry of CHAT_FAQ_KB) {
+    const score = scoreChatEntry(tokens, [], entry.keywords);
+    if (score >= 2 && score > (best?.score ?? 0)) best = { score, answer: entry.answer, label: entry.keywords[0] ?? '' };
+  }
+  return best ? { answer: best.answer, label: best.label } : null;
+}
+
+/** فاز ۱۴: پاسخ‌گوی بومی پیشرفته — تطبیق نشانه‌ای با مترادف‌ها، دانش سفارشی ادمین،
+ * پیگیری زمینه‌ای از تاریخچهٔ گفتگو و پاسخ گرم دوستانه. */
+function generateChatAnswer(
+  question: string,
+  systemPrompt: string,
+  opts?: { history?: Array<{ role: string; text: string }>; kb?: Array<{ questions: string[]; answer: string }> },
+): string {
   const normalized = normalizeFa(question);
   const wantsContent = normalized.length > 12 && /بنویس|کپشن|متن تبلیغ|ایده|محتوا|اسکریپت|معرفی محصول|پست بنویس/.test(normalized);
   if (wantsContent) {
     const caption = generateCaption(question);
     return 'با کمال میل! 🙌 این یک پیش‌نویس حرفه‌ای برای درخواست توست — اگر نوع فعالیت یا لحن دلخواهت را هم بگویی، دقیق‌ترش می‌کنم:\n\n' + caption;
   }
-  const faq = pickFaqAnswer(normalized);
-  if (faq) return faq;
+  const topic = matchChatTopic(normalized, opts?.kb);
+  if (topic) return topic.answer;
+  // پیگیری زمینه‌ای: سؤال کوتاهِ مبهم («چطور؟»، «بیشتر توضیح بده») → گسترش آخرین موضوع بازِ گفتگو
+  const isFollowUp = normalized.length <= 26 && /چطور|بیشتر|توضیح|ادامه|اون|همون|بگو/.test(normalized);
+  if (isFollowUp && opts?.history?.length) {
+    for (let i = opts.history.length - 1; i >= 0; i--) {
+      const m = opts.history[i];
+      if (!m || m.role !== 'VISITOR') continue;
+      const prev = matchChatTopic(normalizeFa(m.text), opts?.kb);
+      if (prev) return `${prev.answer}\n\n💡 اگر منظورت بخش دیگری بود، فقط اسمش را بگو تا دقیق توضیح بدهم 😊`;
+    }
+  }
   if (/سلام|درود|وقت بخیر|خوبی/.test(normalized) && normalized.length < 30) {
     return 'سلام! 👋 خیلی خوش اومدی. چطور می‌تونم کمکت کنم؟ دربارهٔ اتصال کانال، ربات‌ها، انتشار و زمان‌بندی پست، اشتراک یا هر بخش دیگهٔ پُست‌یار هر سوالی داری بپرس 😊';
   }
@@ -436,7 +499,7 @@ export function generateLocalAi(input: LocalAiInput): LocalAiResult {
   // فاز ۱۱: مسیر گفتگو — پاسخ‌گوی بومیِ چتِ پشتیبانی با پایگاه دانش؛
   // هرگز به‌اشتباه هشتگ یا کپشن نمی‌سازد (اصلاح پاسخ هشتگی فاز ۱۰).
   if (task === 'chat') {
-    output = generateChatAnswer(text, sys);
+    output = generateChatAnswer(text, sys, { history: input.chatHistory, kb: input.chatKb });
   } else if (task === 'hashtags' || (!task && (combined.includes('هشتگ') || combined.includes('hashtag')))) {
     output = generateHashtags(stripCanonicalDirective(normalized, HASHTAG_INSTRUCTION_FA));
   } else if (task === 'rewrite' || (!task && (combined.includes('بازنویسی') || combined.includes('بهبود لحن') || combined.includes('زیباتر')))) {

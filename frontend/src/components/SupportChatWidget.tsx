@@ -3,7 +3,7 @@ import { useAuth } from '../lib/auth';
 import { faDigits } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* ویجت «چت آنلاین پشتیبانی سایت» — الهام از راهنمای توسعه‌دهندهٔ mu.chat: کنترل با JS سایت + رویدادها، — نسخهٔ ۵ (فاز ۱۳)                    */
+/* ویجت «چت آنلاین پشتیبانی سایت» — الهام از راهنمای توسعه‌دهندهٔ mu.chat: کنترل با JS سایت + رویدادها، — نسخهٔ ۶ (فاز ۱۴)                    */
 /*  الهام از ویجت‌های مدرن (mu.chat و مشابه‌ها):                        */
 /*  - کاملاً قابل شخصی‌سازی از پنل مدیریت: رنگ اصلی، سبک دکمه، جای دکمه،  */
 /*    فونت، سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض                     */
@@ -320,8 +320,8 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     await ensureSession();
   }, [authenticated, formName, formContact, ensureSession]);
 
-  const send = useCallback(async () => {
-    const t = text.trim();
+  const send = useCallback(async (overrideText?: string) => {
+    const t = (overrideText ?? text).trim();
     if (!t || busy) return;
     setBusy(true);
     try {
@@ -430,6 +430,18 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
   const fabColor = buttonStyle === 'outline' ? brand : '#fff';
   const fabBorder = buttonStyle === 'outline' ? `2px solid ${brand}` : 'none';
 
+  // فاز ۱۴: نمایش امن پیوندها — React متن را escape می‌کند؛ فقط URLها لینک کلیک‌شدنی می‌شوند.
+  const renderRichText = (text: string) => {
+    const parts = text.split(/(https?:\/\/[^\s)\]]+)/g);
+    return parts.map((p, i) =>
+      /^https?:\/\//.test(p) ? (
+        <a key={i} href={p} target="_blank" rel="noopener noreferrer nofollow" style={{ textDecoration: 'underline', wordBreak: 'break-all', fontWeight: 700 }}>{p}</a>
+      ) : (
+        <span key={i}>{p}</span>
+      ),
+    );
+  };
+
   const chatBubble = (m: ChatMsg, key: string) => (
     <div key={key} style={{ display: 'grid', gap: 2, justifyItems: m.role === 'VISITOR' ? 'flex-start' : 'flex-end', maxWidth: '88%', alignSelf: m.role === 'VISITOR' ? 'flex-end' : 'flex-start' }}>
       <div
@@ -440,7 +452,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
           color: m.role === 'VISITOR' ? '#fff' : 'var(--text)',
         }}
       >
-        {m.text}
+        {renderRichText(m.text)}
       </div>
       {showTimestamps && (
         <span style={{ fontSize: 9.5, color: 'var(--text-3)', paddingInline: 4 }}>
@@ -702,6 +714,23 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
                   </div>
                 )}
                 {msgs.map((m) => chatBubble(m, m.id))}
+                {!busy && msgs.length > 0 && msgs[msgs.length - 1].role === 'AI' && suggestionList.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                    {suggestionList.slice(0, 3).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => void send(s)}
+                        style={{
+                          border: `1px dashed ${brand}`, background: brandSoft, color: hasAccent ? accent : 'var(--brand)',
+                          fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '6px 11px', cursor: 'pointer', fontFamily: 'inherit',
+                        }}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {busy && (
                   <div style={{ alignSelf: 'flex-start', background: 'var(--surface-2)', borderRadius: bubbleRadius.other, padding: '10px 14px', display: 'flex', gap: 5, alignItems: 'center' }} aria-label="دستیار در حال نوشتن پاسخ">
                     {[0, 1, 2].map((i) => (

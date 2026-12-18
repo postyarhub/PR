@@ -11,11 +11,12 @@ import { buildBrandContext } from '../ai/brand-profile.service.js';
 import { createLogger } from '../../core/logger.js';
 
 /* ------------------------------------------------------------------ */
-/* چت آنلاین پشتیبانی سایت — نسخهٔ ۴ (فاز ۱۲)                          */
-/*  + شخصی‌سازی کامل ظاهر (رنگ/سبک دکمه/جای دکمه/فونت/حباب/لوگو/عنوان)  */
-/*  + پاسخ‌گویی هوشمند v4: fallback خودکار به موتور بومی در خطای سرویس‌دهنده + لحن قابل تنظیم (اصلاح پاسخ هشتگی فاز ۱۰)،   */
-/*    تزریق حافظهٔ برند کاربرِ لاگین‌شده، توانایی ساخت محتوا و لحن       */
-/*    کاملاً دوستانه                                                    */
+/* چت آنلاین پشتیبانی سایت — نسخهٔ ۵ (فاز ۱۴)                          */
+/*  + همهٔ توانایی‌های v4: شخصی‌سازی کامل ظاهر، fallback موتور بومی،     */
+/*    حافظهٔ برند، ساخت محتوا، لحن قابل تنظیم                            */
+/*  + جدید v5: انتخاب پرووایدر اختصاصی چت (دیپ‌سیک/ZAI/OpenAI/...)       */
+/*    + مدل دلخواه + پایگاه دانش سفارشی ادمین (kbEntries) که به پرامپت  */
+/*    تزریق می‌شود + تاریخچهٔ گفتگو برای موتور بومی                     */
 /*  + خودسازی اسکیما هنگام بوت (فاز ۱۰ حفظ شده)                         */
 /* ------------------------------------------------------------------ */
 
@@ -39,6 +40,29 @@ interface ChatAppearance {
 
 type ChatTone = 'friendly' | 'formal' | 'brief';
 
+/** فاز ۱۴: مدخل دانش سفارشی ادمین — سؤال‌های محرک + پاسخ مستند. */
+export interface ChatKbEntry {
+  id: string;
+  questions: string[];
+  answer: string;
+}
+
+function sanitizeKbEntries(raw: unknown): ChatKbEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ChatKbEntry[] = [];
+  for (const item of raw.slice(0, 30)) {
+    const e = (item ?? {}) as Partial<ChatKbEntry>;
+    const questions = Array.isArray(e.questions)
+      ? e.questions.filter((q): q is string => typeof q === 'string' && q.trim().length > 0).map((q) => q.trim().slice(0, 120)).slice(0, 6)
+      : [];
+    const answer = typeof e.answer === 'string' ? e.answer.trim().slice(0, 1500) : '';
+    if (questions.length === 0 || !answer) continue;
+    const id = typeof e.id === 'string' && e.id.trim() ? e.id.trim().slice(0, 40) : `kb-${out.length + 1}`;
+    out.push({ id, questions, answer });
+  }
+  return out;
+}
+
 interface SupportChatSettingsDoc {
   online: boolean;
   aiEnabled: boolean;
@@ -47,6 +71,12 @@ interface SupportChatSettingsDoc {
   offlineMessage: string;
   suggestions: string[];
   appearance: ChatAppearance;
+  /** فاز ۱۴: پرووایدر اختصاصی پاسخ‌گوی چت ('' = پیش‌فرض سرور از تنظیمات AI). */
+  aiProvider: string;
+  /** فاز ۱۴: مدل دلخواه برای پرووایدر چت (خالی = مدل پیش‌فرض پرووایدر). */
+  aiModel: string;
+  /** فاز ۱۴: پایگاه دانش سفارشی ادمین — به پرامپت AI و موتور بومی تزریق می‌شود. */
+  kbEntries: ChatKbEntry[];
 }
 
 const DEFAULT_APPEARANCE: ChatAppearance = {
@@ -73,6 +103,9 @@ const DEFAULT_CHAT_SETTINGS: SupportChatSettingsDoc = {
   offlineMessage: 'پشتیبان‌ها الان نیستند، اما پیام شما ثبت می‌شود و دستیار هوشمند هم در خدمتتان است.',
   suggestions: ['چطور کانالم را وصل کنم؟', 'تعرفه‌ها چطور است؟', 'یک کپشن برای محصولم بنویس'],
   appearance: DEFAULT_APPEARANCE,
+  aiProvider: '',
+  aiModel: '',
+  kbEntries: [],
 };
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -121,14 +154,19 @@ const CHAT_PROMPT_BASE = `تو «پشتیبان پُست‌یار» هستی؛ �
 - چت پشتیبانی سایت (همین ویجت): وقتی پشتیبان آنلاین نباشد همین دستیار هوشمند پاسخ می‌دهد و پیام‌ها برای پیگیری انسانی ذخیره می‌شوند.
 - برای مسائل حساس حساب (پرداخت، دسترسی، اشتراک) تیکت ثبت کنید تا پیگیری رسمی شود.`;
 
-/** فاز ۱۲: پرامپت نهایی بر اساس لحن انتخابی ادمین. */
-function buildChatSystemPrompt(tone: ChatTone): string {
+/** فاز ۱۴: پرامپت نهایی = لحن ادمین + دانش سفارشی ادمین (اولویت بالاتر از دانش پایه). */
+function buildChatSystemPrompt(tone: ChatTone, kbEntries: ChatKbEntry[] = []): string {
   const toneLine = tone === 'formal'
     ? 'لحن نهایی این پاسخ: رسمی، مودبانه و حرفه‌ای؛ اما گرم و خشک‌گویی نباشد.'
     : tone === 'brief'
       ? 'لحن نهایی این پاسخ: بسیار کوتاه و کاربردی؛ حداکثر دو جملهٔ مفید، بدون مقدمه‌چینی.'
       : 'لحن نهایی این پاسخ: دوستانه و صمیمی مثل یک همکار باتجربه که «شما» خطاب می‌کند.';
-  return `${CHAT_PROMPT_BASE}\n\n${toneLine}`;
+  let kbBlock = '';
+  if (kbEntries.length > 0) {
+    const lines = kbEntries.map((e, i) => `${i + 1}) سؤال‌ها: ${e.questions.join(' | ')}\n   پاسخ مستند: ${e.answer}`);
+    kbBlock = `\n\nدانش سفارشی مدیر سایت (برای سؤال‌های مرتبط با این موارد، دقیقاً از همین پاسخ‌ها استفاده کن و اطلاعات ناقص اضافه نکن):\n${lines.join('\n')}`;
+  }
+  return `${CHAT_PROMPT_BASE}\n\n${toneLine}${kbBlock}`;
 }
 
 function sendError(reply: FastifyReply, statusCode: number, code: string, message: string) {
@@ -155,6 +193,15 @@ const chatSettingsSchema = z.object({
   offlineMessage: z.string().trim().max(300).optional(),
   suggestions: z.array(z.string().trim().min(1).max(80)).max(4).optional(),
   appearance: z.unknown().optional(),
+  aiProvider: z.string().trim().max(40).optional(),
+  aiModel: z.string().trim().max(80).optional(),
+  kbEntries: z.array(
+    z.object({
+      id: z.string().trim().min(1).max(40),
+      questions: z.array(z.string().trim().min(1).max(120)).min(1).max(6),
+      answer: z.string().trim().min(1).max(1500),
+    }),
+  ).max(30).optional(),
 });
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -183,6 +230,9 @@ async function readChatSettings(): Promise<SupportChatSettingsDoc> {
         : DEFAULT_CHAT_SETTINGS.offlineMessage,
     suggestions,
     appearance: sanitizeAppearance(doc?.appearance),
+    aiProvider: typeof doc?.aiProvider === 'string' ? doc.aiProvider.trim().toLowerCase().slice(0, 40) : '',
+    aiModel: typeof doc?.aiModel === 'string' ? doc.aiModel.trim().slice(0, 80) : '',
+    kbEntries: sanitizeKbEntries(doc?.kbEntries),
   };
 }
 
@@ -192,6 +242,9 @@ async function writeChatSettings(patch: Partial<SupportChatSettingsDoc>): Promis
     ...cur,
     ...patch,
     appearance: patch.appearance ? sanitizeAppearance(patch.appearance) : cur.appearance,
+    aiProvider: patch.aiProvider !== undefined ? patch.aiProvider.trim().toLowerCase().slice(0, 40) : cur.aiProvider,
+    aiModel: patch.aiModel !== undefined ? patch.aiModel.trim().slice(0, 80) : cur.aiModel,
+    kbEntries: patch.kbEntries !== undefined ? sanitizeKbEntries(patch.kbEntries) : cur.kbEntries,
   };
   await getDb()
     .insert(systemSettings)
@@ -243,15 +296,18 @@ async function ensureFaz10Schema(): Promise<void> {
 }
 
 /**
- * پاسخ دوستانهٔ هوش مصنوعی با موتور AI خود پنل — نسخهٔ ۳:
- * task:'chat' صریح (موتور بومی دیگر به‌اشتباه هشتگ نمی‌سازد)، حافظهٔ برند
- * کاربرِ لاگین‌شده برای ساخت محتوا، و در هر خطا متن امن دوستانه.
+ * پاسخ‌گوی هوشمند — نسخهٔ ۵ (فاز ۱۴):
+ * ۱) پرووایدر اختصاصی چت (تنظیم ادمین؛ '' = پیش‌فرض سرور) — کلید از پیکربندی
+ *    ادمین (رمزنگاری‌شده) یا متغیر محیطی سرویس‌دهنده؛ خطا → موتور بومی.
+ * ۲) دانش سفارشی ادمین (kbEntries) به پرامپت تزریق می‌شود.
+ * ۳) تاریخچهٔ گفتگو به موتور بومی هم داده می‌شود (پیگیری زمینه‌ای).
+ * ۴) در هر مسیرِ شکست، متن امن دوستانه همیشه برمی‌گردد.
  */
 async function aiFriendReply(
   history: Array<{ role: string; text: string }>,
   question: string,
   brandContext: string,
-  tone: ChatTone = 'friendly',
+  opts: { tone: ChatTone; kbEntries: ChatKbEntry[]; provider: string; model?: string },
 ): Promise<string> {
   const transcript = history
     .map((m) => `${m.role === 'VISITOR' ? 'بازدیدکننده' : 'پشتیبان'}: ${m.text}`)
@@ -261,22 +317,28 @@ async function aiFriendReply(
     brandContext ? `${brandContext}` : '',
     `پیام تازهٔ بازدیدکننده: ${question}`,
   ].filter(Boolean).join('\n\n');
-  const system = buildChatSystemPrompt(tone);
-  // ۱) سرویس‌دهندهٔ واقعی — با fallback خودکار به موتور بومی (فاز ۱۲).
-  try {
-    const ai = await getAiSettings();
-    const provider = ai.defaultProvider || 'local';
-    const override = await resolveAiRuntimeOverride(provider);
-    const result = await aiComplete(provider, { system, user, task: 'chat', timeoutMs: 30_000, maxTokens: 900 }, override);
-    const text = result.text?.trim();
-    if (text) return text;
-    log.warn({ provider, empty: true }, 'chat_ai_provider_empty');
-  } catch (err) {
-    log.warn({ errName: err instanceof Error ? err.name : 'Error' }, 'chat_ai_provider_failed');
+  const system = buildChatSystemPrompt(opts.tone, opts.kbEntries);
+  const chatKb = opts.kbEntries.map((e) => ({ questions: e.questions, answer: e.answer }));
+  // ۱) سرویس‌دهندهٔ واقعی (پرووایدر اختصاصی چت یا پیش‌فرض سرور) + fallback بومی.
+  const provider = (opts.provider || 'local').toLowerCase();
+  if (provider !== 'local') {
+    try {
+      const override = await resolveAiRuntimeOverride(provider);
+      const result = await aiComplete(
+        provider,
+        { system, user, task: 'chat', timeoutMs: 30_000, maxTokens: 1100, chatHistory: history, chatKb },
+        { ...override, model: opts.model || override.model },
+      );
+      const text = result.text?.trim();
+      if (text) return text;
+      log.warn({ provider, empty: true }, 'chat_ai_provider_empty');
+    } catch (err) {
+      log.warn({ provider, errName: err instanceof Error ? err.name : 'Error' }, 'chat_ai_provider_failed');
+    }
   }
-  // ۲) موتور بومی با پایگاه دانش مستند — پاسخ دوستانه همیشه در دسترس است.
+  // ۲) موتور بومی پیشرفته (فاز ۱۴): تطبیق نشانه‌ای + مترادف + دانش سفارشی + تاریخچه.
   try {
-    const local = await aiComplete('local', { system, user, task: 'chat', maxTokens: 900 });
+    const local = await aiComplete('local', { system, user, task: 'chat', maxTokens: 1100, chatHistory: history, chatKb });
     const text = local.text?.trim();
     if (text) return text;
   } catch (err) {
@@ -379,7 +441,22 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
           brandContext = '';
         }
       }
-      const replyText = await aiFriendReply(history, text, brandContext, settings.aiTone);
+      // فاز ۱۴: پرووایدر اختصاصی چت در اولویت است؛ خالی = پیش‌فرض سرور از تنظیمات AI.
+      let chatProvider = settings.aiProvider;
+      if (!chatProvider) {
+        try {
+          const ai = await getAiSettings();
+          chatProvider = ai.defaultProvider || 'local';
+        } catch {
+          chatProvider = 'local';
+        }
+      }
+      const replyText = await aiFriendReply(history, text, brandContext, {
+        tone: settings.aiTone,
+        kbEntries: settings.kbEntries,
+        provider: chatProvider,
+        model: settings.aiModel || undefined,
+      });
       const aiId = ulid();
       await getDb().insert(supportChatMessages).values({ id: aiId, sessionId, role: 'AI', text: replyText });
       await getDb().update(supportChatSessions).set({ lastMessageAt: new Date() }).where(eq(supportChatSessions.id, sessionId));
@@ -405,6 +482,9 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     if (parsed.data.offlineMessage !== undefined) patch.offlineMessage = parsed.data.offlineMessage;
     if (parsed.data.suggestions !== undefined) patch.suggestions = parsed.data.suggestions;
     if (parsed.data.appearance !== undefined) patch.appearance = sanitizeAppearance(parsed.data.appearance);
+    if (parsed.data.aiProvider !== undefined) patch.aiProvider = parsed.data.aiProvider;
+    if (parsed.data.aiModel !== undefined) patch.aiModel = parsed.data.aiModel;
+    if (parsed.data.kbEntries !== undefined) patch.kbEntries = parsed.data.kbEntries;
     return { success: true, data: await writeChatSettings(patch) };
   });
 
@@ -470,3 +550,4 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     };
   });
 }
+
