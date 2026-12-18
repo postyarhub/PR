@@ -11,7 +11,7 @@ import { Button, Card, EmptyState, Field, Input, Modal, PageLoading, Select, Spi
 import { ContentComposerTextarea } from '../../components/ContentComposerTextarea';
 import { JalaliDateTimePicker } from '../../components/JalaliDateTimePicker';
 import { useToast } from '../../lib/toast';
-import { faDigits, faNumber, PLATFORM_FA } from '../../lib/format';
+import { faDigits, faNumber, faDateTime, PLATFORM_FA } from '../../lib/format';
 import { ChannelButtonEditor } from '../../components/ChannelButtonEditor';
 import { ChannelFooterEditor } from '../../components/ChannelFooterEditor';
 import { PlatformBadge } from '../../components/PlatformBadge';
@@ -838,10 +838,17 @@ export default function PostNew() {
   }
 
   return (
-    <div className="py-post-new-layout">
+    <div className="py-post-new-layout py-post-new-v2">
       <div className="py-post-new-heading">
-        <h1 style={{ fontSize: 20, fontWeight: 800, margin: '0 0 4px' }}>{editMode ? 'ویرایش زمان‌بندی' : 'ساخت پست جدید'}</h1>
-        <p style={{ color: 'var(--text-2)', fontSize: 13, margin: 0 }}>{editMode ? 'متن، رسانه، دکمه‌ها، کانال‌های مقصد و زمان انتشار را تغییر دهید؛ فقط تا پیش از شروع ارسال.' : 'متن پست را بنویسید، رسانه پیوست کنید و کانال‌های مقصد را انتخاب کنید.'}</p>
+        <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
+          <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>{editMode ? 'ویرایش زمان‌بندی' : 'ساخت پست جدید'}</h1>
+          <p style={{ color: 'var(--text-2)', fontSize: 13, margin: 0 }}>{editMode ? 'متن، رسانه، دکمه‌ها، کانال‌های مقصد و زمان انتشار را تغییر دهید؛ فقط تا پیش از شروع ارسال.' : 'متن پست را بنویسید، رسانه پیوست کنید و کانال‌های مقصد را انتخاب کنید.'}</p>
+        </div>
+        <div className="py-postnew-steps" aria-label="مسیر انتشار">
+          <span className={`py-postnew-step${(title.trim() || body.trim() || mediaItems.length > 0) ? ' py-postnew-step--done' : ''}`}>۱ · متن و رسانه</span>
+          <span className={`py-postnew-step${selectedIds.length > 0 ? ' py-postnew-step--done' : ''}`}>۲ · کانال‌های مقصد</span>
+          <span className={`py-postnew-step${scheduledAt ? ' py-postnew-step--done' : ''}`}>۳ · زمان‌بندی</span>
+        </div>
       </div>
 
       <div className="py-post-new-webcontent">
@@ -1362,11 +1369,23 @@ export default function PostNew() {
 
       <div className="py-post-new-schedule">
       <Card pad="lg">
-        <Field label="تاریخ و ساعت انتشار (برای زمان‌بندی)" hint="تقویم شمسی — این فیلد فقط برای «زمان‌بندی» استفاده می‌شود.">
-          <div style={{ display: 'grid', gap: 12 }}>
-            {/* Quick schedule preset chips */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+          <div style={{ display: 'grid', gap: 3 }}>
+            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800 }}>⏰ زمان‌بندی انتشار</h3>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)' }}>تاریخ و ساعت دقیق شمسی — فقط برای دکمهٔ «زمان‌بندی» استفاده می‌شود.</p>
+          </div>
+          {scheduledAt ? (
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--brand)', background: 'var(--brand-soft)', borderRadius: 999, padding: '6px 13px', whiteSpace: 'nowrap' }}>
+              ✓ {faDateTime(scheduledAt)}
+            </span>
+          ) : (
+            <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-2)', background: 'var(--surface-2)', borderRadius: 999, padding: '6px 13px' }}>زمانی انتخاب نشده</span>
+          )}
+        </div>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div style={{ display: 'grid', gap: 6 }}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-2)' }}>⚡ گزینه‌های سریع</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-2)' }}>⚡ گزینه‌های سریع:</span>
               {schedulePresets.map((preset) => {
                 const isSelected = scheduledAt && Math.abs(scheduledAt.getTime() - preset.date.getTime()) < 60_000;
                 return (
@@ -1378,26 +1397,27 @@ export default function PostNew() {
                       toast.success(`زمان انتشار روی «${preset.label}» تنظیم شد.`);
                     }}
                     style={{
-                      padding: '5px 12px',
-                      borderRadius: 20,
+                      padding: '6px 14px',
+                      borderRadius: 999,
                       border: `1px solid ${isSelected ? 'var(--brand)' : 'var(--border)'}`,
                       background: isSelected ? 'var(--brand-soft, rgba(37,99,235,0.08))' : 'var(--surface)',
                       color: isSelected ? 'var(--brand)' : 'var(--text)',
-                      fontWeight: isSelected ? 700 : 500,
+                      fontWeight: isSelected ? 800 : 500,
                       fontSize: 12,
                       cursor: 'pointer',
                       transition: 'all 0.15s ease',
                       fontFamily: 'inherit',
+                      boxShadow: isSelected ? '0 3px 10px rgba(79,110,247,0.18)' : 'none',
                     }}
                   >
-                    {preset.label}
+                    {isSelected ? '✓ ' : ''}{preset.label}
                   </button>
                 );
               })}
             </div>
-            <JalaliDateTimePicker value={scheduledAt} onChange={setScheduledAt} restrictToFuture />
           </div>
-        </Field>
+          <JalaliDateTimePicker value={scheduledAt} onChange={setScheduledAt} restrictToFuture />
+        </div>
         <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '11px 13px', marginTop: 12 }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
             <input type="checkbox" checked={recurrenceEnabled} onChange={(e) => setRecurrenceEnabled(e.target.checked)} />

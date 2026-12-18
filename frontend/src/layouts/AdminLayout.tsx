@@ -8,8 +8,6 @@ import { useToast } from '../lib/toast';
 import { ClockChip } from '../components/ClockChip';
 import { AdminBell } from '../components/AdminBell';
 import '../styles/admin.css';
-import OnboardingTour from '../components/OnboardingTour';
-
 /* ------------------------------------------------------------------ */
 /* Admin shell (Tasks 16-b + 17-b): a COMPLETE standalone RTL app      */
 /* shell mounted at /dashboard/admin (top-level route — no longer      */
@@ -197,7 +195,6 @@ export default function AdminLayout() {
 
         <main className="adm-main">
           <Outlet />
-          <OnboardingTour />
         </main>
       </div>
 

@@ -407,6 +407,7 @@ export const tenantBrandProfile = mysqlTable('tenant_brand_profile', {
   audience: varchar('audience', { length: 300 }),
   toneNotes: varchar('tone_notes', { length: 300 }),
   contentNotes: varchar('content_notes', { length: 500 }),
+  activityType: varchar('activity_type', { length: 40 }),
   createdAt: ts(),
   updatedAt: datetime('updated_at').notNull().default(sql`CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`),
 });
@@ -997,19 +998,23 @@ export const userFeedback = mysqlTable('user_feedback', {
   index('idx_user_feedback_public').on(t.status, t.showOnHomepage, t.updatedAt),
 ]);
 
-// faz9 — چت آنلاین پشتیبانی سایت (جداول جدید؛ بدون تغییر جداول موجود)
+// faz10 — چت آنلاین پشتیبانی سایت نسخهٔ ۲ (هویت کاربر + نام پشتیبان)
 export const supportChatSessions = mysqlTable('support_chat_sessions', {
   id: char('id', { length: 26 }).primaryKey(),
   visitorToken: varchar('visitor_token', { length: 64 }).notNull(),
   displayName: varchar('display_name', { length: 80 }),
+  contact: varchar('contact', { length: 120 }),
+  userId: char('user_id', { length: 26 }),
+  source: varchar('source', { length: 12 }).notNull().default('GUEST'),
   lastMessageAt: datetime('last_message_at'),
   createdAt: ts(),
-}, (t) => [index('idx_sc_sessions_visitor').on(t.visitorToken)]);
+}, (t) => [index('idx_sc_sessions_visitor').on(t.visitorToken), index('idx_sc_sessions_user').on(t.userId)]);
 
 export const supportChatMessages = mysqlTable('support_chat_messages', {
   id: char('id', { length: 26 }).primaryKey(),
   sessionId: char('session_id', { length: 26 }).notNull(),
   role: mysqlEnum('role', ['VISITOR', 'AI', 'AGENT']).notNull(),
   text: text('text').notNull(),
+  agentName: varchar('agent_name', { length: 80 }),
   createdAt: ts(),
 }, (t) => [index('idx_sc_messages_session').on(t.sessionId, t.createdAt)]);

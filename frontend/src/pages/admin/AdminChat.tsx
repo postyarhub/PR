@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Card, PageLoading } from '../../components/ui';
 import { Toggle } from './shared';
 import { api } from '../../lib/api';
+import { faDateTime, faDateLong, faDigits } from '../../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* صندوق «چت پشتیبانی سایت» (فاز ۹) — پنل مدیریت                        */
-/*  - کلید آنلاین/آفلاین پشتیبان + کلید پاسخ‌گویی هوش مصنوعی + پیام خوش‌آمد */
-/*  - فهرست گفتگوهای بازدیدکنندگان سایت + رشتهٔ پیام‌ها + پاسخ پشتیبان   */
+/* صندوق «چت پشتیبانی سایت» — نسخهٔ ۲ (فاز ۱۰) — پنل مدیریت             */
+/*  - بارگیری مقاوم: تنظیمات مستقل از فهرست گفتگوها                    */
+/*  - هویت کامل هر گفتگو: نام، تماس، نوع (حساب/مهمان)، تاریخ شمسی دقیق  */
+/*  - رشتهٔ پیام‌ها با تاریخ و ساعت دقیق شمسی + نام پشتیبان پاسخ‌دهنده   */
 /* ------------------------------------------------------------------ */
 
 interface ChatMsg {
@@ -14,11 +16,14 @@ interface ChatMsg {
   role: 'VISITOR' | 'AI' | 'AGENT';
   text: string;
   createdAt: string;
+  agentName?: string | null;
 }
 
 interface ChatSessionRow {
   id: string;
   displayName: string | null;
+  contact: string | null;
+  source: string | null;
   lastMessageAt: string | null;
   lastPreview: string | null;
   messageCount: number;
@@ -31,15 +36,7 @@ interface ChatSettings {
 }
 
 const ROLE_FA: Record<ChatMsg['role'], string> = { VISITOR: 'بازدیدکننده', AI: 'دستیار هوشمند', AGENT: 'پشتیبان' };
-
-function faTime(iso: string | null): string {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' });
-  } catch {
-    return '—';
-  }
-}
+const SOURCE_FA: Record<string, string> = { ACCOUNT: 'حساب کاربری', GUEST: 'مهمان سایت' };
 
 const bubbleFor = (role: ChatMsg['role']): { alignSelf: string; background: string; color: string } =>
   role === 'VISITOR'
@@ -56,24 +53,31 @@ export default function AdminChat() {
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
-  const [error, setError] = useState('');
+  const [settingsError, setSettingsError] = useState('');
+  const [sessionsError, setSessionsError] = useState('');
+  const [threadError, setThreadError] = useState('');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setSettingsError('');
+    setSessionsError('');
+    // بارگیری مقاوم: هر بخش مستقل — اگر فهرست گفتگوها مشکل داشت، تنظیمات
+    // همچنان نمایش داده می‌شود (اشکال faz9: Promise.all هر دو را می‌بُرد).
     try {
-      const [s, list] = await Promise.all([
-        api.get<ChatSettings>('/admin/support-chat/settings'),
-        api.get<{ items: ChatSessionRow[] }>('/admin/support-chat/sessions'),
-      ]);
+      const s = await api.get<ChatSettings>('/admin/support-chat/settings');
       setSettings(s);
       setWelcomeInput(s.welcome);
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'بارگیری تنظیمات ناموفق بود.');
+    }
+    try {
+      const list = await api.get<{ items: ChatSessionRow[] }>('/admin/support-chat/sessions');
       setSessions(list.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'بارگیری اطلاعات ناموفق بود.');
-    } finally {
-      setLoading(false);
+      setSessions(err instanceof Error ? [] : []);
+      setSessionsError(err instanceof Error ? err.message : 'بارگیری گفتگوها ناموفق بود.');
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -83,11 +87,12 @@ export default function AdminChat() {
   const openThread = useCallback(async (id: string) => {
     setSelected(id);
     setThread([]);
+    setThreadError('');
     try {
       const t = await api.get<{ items: ChatMsg[] }>(`/admin/support-chat/${id}/messages`);
       setThread(t.items);
-    } catch {
-      setError('بارگیری گفتگو ناموفق بود.');
+    } catch (err) {
+      setThreadError(err instanceof Error ? err.message : 'بارگیری گفتگو ناموفق بود.');
     }
   }, []);
 
@@ -95,12 +100,13 @@ export default function AdminChat() {
     const t = reply.trim();
     if (!t || !selected) return;
     setSending(true);
+    setThreadError('');
     try {
       const r = await api.post<{ reply: ChatMsg }>(`/admin/support-chat/${selected}/reply`, { text: t });
       setThread((m) => [...m, r.reply]);
       setReply('');
-    } catch {
-      setError('ارسال پاسخ ناموفق بود.');
+    } catch (err) {
+      setThreadError(err instanceof Error ? err.message : 'ارسال پاسخ ناموفق بود.');
     } finally {
       setSending(false);
     }
@@ -109,7 +115,7 @@ export default function AdminChat() {
   const saveSettings = useCallback(async () => {
     if (!settings) return;
     setSavingSettings(true);
-    setError('');
+    setSettingsError('');
     try {
       const s = await api.patch<ChatSettings>('/admin/support-chat/settings', {
         online: settings.online,
@@ -118,7 +124,7 @@ export default function AdminChat() {
       });
       setSettings(s);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'ذخیرهٔ تنظیمات ناموفق بود.');
+      setSettingsError(err instanceof Error ? err.message : 'ذخیرهٔ تنظیمات ناموفق بود.');
     } finally {
       setSavingSettings(false);
     }
@@ -130,10 +136,11 @@ export default function AdminChat() {
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="adm-page-head">
         <h2>چت پشتیبانی سایت</h2>
-        <p>گفتگوی آنلاین با بازدیدکنندگان سایت؛ وقتی پشتیبان آنلاین نباشد، هوش مصنوعی با لحن دوستانه پاسخ می‌دهد.</p>
+        <p>گفتگوی آنلاین با بازدیدکنندگان سایت؛ وقتی پشتیبان آنلاین نباشد، هوش مصنوعی با لحن دوستانه پاسخ می‌دهد. تاریخ و ساعت همهٔ رویدادها شمسی و دقیق است.</p>
       </div>
 
-      {error && <div className="adm-note adm-note--warning">{error}</div>}
+      {settingsError && <div role="alert" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9 }}>{settingsError}</div>}
+      {sessionsError && <div role="alert" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9 }}>فهرست گفتگوها: {sessionsError}</div>}
 
       {settings && (
         <Card pad="lg" className="adm-chat-settings">
@@ -172,23 +179,27 @@ export default function AdminChat() {
         <table className="table">
           <thead>
             <tr>
-              <th>گفتگو</th>
+              <th>کاربر</th>
+              <th>نوع</th>
+              <th>راه تماس</th>
               <th>آخرین پیام</th>
-              <th>زمان</th>
+              <th>آخرین فعالیت (شمسی)</th>
               <th>پیام‌ها</th>
               <th> </th>
             </tr>
           </thead>
           <tbody>
             {sessions.length === 0 ? (
-              <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 18 }}>هنوز گفتگویی ثبت نشده است.</td></tr>
+              <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-2)', padding: 18 }}>هنوز گفتگویی ثبت نشده است.</td></tr>
             ) : (
               sessions.map((s) => (
                 <tr key={s.id} style={selected === s.id ? { background: 'var(--brand-soft)' } : undefined}>
-                  <td style={{ fontWeight: 700 }}>{s.displayName || `بازدیدکننده (${s.id.slice(-6)})`}</td>
-                  <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.lastPreview || '—'}</td>
-                  <td>{faTime(s.lastMessageAt)}</td>
-                  <td>{s.messageCount}</td>
+                  <td style={{ fontWeight: 700 }}>{s.displayName || `بازدیدکننده (${faDigits(s.id.slice(-6))})`}</td>
+                  <td><span style={{ fontSize: 10.5, padding: '3px 9px', borderRadius: 999, background: 'var(--brand-soft)', color: 'var(--brand)', fontWeight: 800, whiteSpace: 'nowrap' }}>{SOURCE_FA[s.source ?? 'GUEST'] ?? 'مهمان سایت'}</span></td>
+                  <td dir="auto" style={{ fontSize: 12 }}>{s.contact || '—'}</td>
+                  <td style={{ maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.lastPreview || '—'}</td>
+                  <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{faDateTime(s.lastMessageAt)}</td>
+                  <td>{faDigits(s.messageCount)}</td>
                   <td>
                     <Button size="sm" variant="soft" onClick={() => void openThread(s.id)}>مشاهده گفتگو</Button>
                   </td>
@@ -202,12 +213,23 @@ export default function AdminChat() {
       {selected && (
         <Card pad="lg">
           <div style={{ display: 'grid', gap: 10 }}>
-            <div style={{ fontSize: 13.5, fontWeight: 800 }}>گفتگوی انتخاب‌شده</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 320, overflowY: 'auto' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 800 }}>
+                گفتگوی {sessions.find((s) => s.id === selected)?.displayName || 'انتخاب‌شده'}
+                <span style={{ fontSize: 11.5, color: 'var(--text-2)', fontWeight: 600, marginInlineStart: 10 }}>
+                  {faDateLong(new Date())}
+                </span>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => void openThread(selected)}>تازه‌سازی گفتگو</Button>
+            </div>
+            {threadError && <div role="alert" style={{ background: 'rgba(245,158,11,0.10)', border: '1px solid rgba(245,158,11,0.35)', color: 'var(--text)', borderRadius: 10, padding: '10px 13px', fontSize: 12.5, lineHeight: 1.9 }}>{threadError}</div>}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 340, overflowY: 'auto' }}>
               {thread.length === 0 && <div style={{ fontSize: 12.5, color: 'var(--text-2)' }}>پیامی نیست.</div>}
               {thread.map((m) => (
-                <div key={m.id} style={{ display: 'flex', flexDirection: 'column', gap: 2, alignItems: m.role === 'VISITOR' ? 'flex-start' : 'flex-end' }}>
-                  <span style={{ fontSize: 10.5, color: 'var(--text-3)' }}>{ROLE_FA[m.role]} · {faTime(m.createdAt)}</span>
+                <div key={m.id} style={{ display: 'grid', gap: 2, justifyItems: m.role === 'VISITOR' ? 'start' : 'end' }}>
+                  <span style={{ fontSize: 10.5, color: 'var(--text-3)' }}>
+                    {ROLE_FA[m.role]}{m.role === 'AGENT' && m.agentName ? ` (${m.agentName})` : ''} · {faDateTime(m.createdAt)}
+                  </span>
                   <div style={{ ...bubbleFor(m.role), maxWidth: '80%', borderRadius: 12, padding: '8px 12px', fontSize: 12.5, lineHeight: 1.9, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
                     {m.text}
                   </div>

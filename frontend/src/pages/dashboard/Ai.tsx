@@ -10,6 +10,7 @@ interface BrandProfileDto {
   audience: string | null;
   toneNotes: string | null;
   contentNotes: string | null;
+  activityType: string | null;
   updatedAt: string | null;
 }
 
@@ -19,6 +20,24 @@ interface AiJob {
   errorCode?: string | null;
   provider?: string | null;
 }
+
+const ACTIVITY_OPTIONS = [
+  { key: '', label: 'انتخاب کنید (اختیاری — ولی نتیجه را خیلی بهتر می‌کند)' },
+  { key: 'retail', label: 'فروشگاهی / محصول‌محور' },
+  { key: 'services', label: 'خدماتی' },
+  { key: 'education', label: 'آموزشی / دوره و کلاس' },
+  { key: 'restaurant', label: 'رستوران / کافه' },
+  { key: 'medical', label: 'پزشکی / سلامت' },
+  { key: 'tech', label: 'تکنولوژی / نرم‌افزار' },
+  { key: 'media', label: 'رسانه / خبری / سرگرمی' },
+  { key: 'realestate', label: 'املاک / ساختمان' },
+  { key: 'fashion', label: 'پوشش / مد' },
+  { key: 'beauty', label: 'زیبایی / آرایشی بهداشتی' },
+  { key: 'industry', label: 'صنعتی / B2B' },
+  { key: 'local', label: 'کسب‌وکار محلی / صنفی' },
+  { key: 'nonprofit', label: 'مؤسسه / خیریه / مذهبی' },
+  { key: 'personal', label: 'برند شخصی' },
+];
 
 const ACTIONS = [
   { id: 'caption', label: '✍️ ساخت کپشن', placeholder: 'مثلاً: معرفی تخفیف ۲۰ درصدی نوروزی روی کرم مرطوب‌کنندهٔ پوست' },
@@ -67,7 +86,7 @@ export default function Ai() {
   const [brandProfile, setBrandProfile] = useState<BrandProfileDto | null>(null);
   const [brandLoading, setBrandLoading] = useState(false);
   const [brandSaving, setBrandSaving] = useState(false);
-  const [brandForm, setBrandForm] = useState<BrandProfileDto>({ businessSummary: null, audience: null, toneNotes: null, contentNotes: null, updatedAt: null });
+  const [brandForm, setBrandForm] = useState<BrandProfileDto>({ businessSummary: null, audience: null, toneNotes: null, contentNotes: null, activityType: null, updatedAt: null });
 
   const loadBrandProfile = useCallback(async () => {
     setBrandLoading(true);
@@ -94,6 +113,7 @@ export default function Ai() {
         audience: brandForm.audience,
         toneNotes: brandForm.toneNotes,
         contentNotes: brandForm.contentNotes,
+        activityType: brandForm.activityType,
       });
       setBrandProfile(d.profile);
       setBrandForm(d.profile);
@@ -243,6 +263,13 @@ export default function Ai() {
             کسب‌وکار، مخاطب و لحن خود را یک‌بار ثبت کنید تا در هر چهار وظیفهٔ هوش مصنوعی (کپشن، بازنویسی، هشتگ، خلاصه‌سازی) بدون تکرار رعایت شود. اطلاعات فقط برای حساب شما ذخیره می‌شود و هر لحظه قابل ویرایش یا پاک‌کردن است.
           </p>
           <div style={{ display: 'grid', gap: 12 }}>
+            <Field label="نوع فعالیت کسب‌وکار" hint="موتور نویسندگی را دقیقاً برای حوزهٔ کاری شما تنظیم می‌کند (پیشنهاد: حتماً انتخاب کنید).">
+              <Select value={brandForm.activityType ?? ''} onChange={(e) => setBrandForm((f) => ({ ...f, activityType: e.target.value || null }))}>
+                {ACTIVITY_OPTIONS.map((o) => (
+                  <option key={o.key} value={o.key}>{o.label}</option>
+                ))}
+              </Select>
+            </Field>
             <Field label="معرفی کوتاه کسب‌وکار" hint="حداکثر ۶۰۰ نویسه">
               <Input value={brandForm.businessSummary ?? ''} maxLength={600} onChange={(e) => setBrandForm((f) => ({ ...f, businessSummary: e.target.value }))} placeholder="مثلاً: فروشگاه آنلاین محصولات ارگانیک مراقبت پوست" />
             </Field>
@@ -257,7 +284,7 @@ export default function Ai() {
             </Field>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
               <Button data-tour="ai-brand" onClick={() => void saveBrandProfile()} loading={brandSaving} disabled={brandLoading}>ذخیرهٔ حافظهٔ برند</Button>
-              <Button variant="ghost" loading={brandSaving} onClick={() => { setBrandForm({ businessSummary: null, audience: null, toneNotes: null, contentNotes: null, updatedAt: null }); void saveBrandProfile(); }}>پاک‌کردن همه</Button>
+              <Button variant="ghost" loading={brandSaving} onClick={() => { setBrandForm({ businessSummary: null, audience: null, toneNotes: null, contentNotes: null, activityType: null, updatedAt: null }); void saveBrandProfile(); }}>پاک‌کردن همه</Button>
               {brandProfile?.updatedAt && <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>آخرین ذخیره: {new Date(brandProfile.updatedAt).toLocaleString('fa-IR')}</span>}
             </div>
           </div>

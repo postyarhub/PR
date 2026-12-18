@@ -11,8 +11,16 @@ import { emitEvent } from '../core/events.js';
 import { AppError } from '../core/errors.js';
 import { createLogger } from '../core/logger.js';
 
-const CAPTION_SYSTEM_FA =
-  'یک کپشن کوتاه، خوانا و جذاب به زبان فارسی برای متن کاربر بنویس. بدون HTML، حداکثر ۳ پاراگراف و در صورت تناسب از ایموجی استفاده کن.';
+const CAPTION_SYSTEM_FA = [
+  'تو «کپشن‌نویس و استراتژیست ارشد محتوای فارسی» پُست‌یار هستی؛ نتیجهٔ کارت باید آمادهٔ انتشار در تلگرام، بله و روبیکا باشد.',
+  'قواعد کلی خروجی:',
+  '- فارسی روان، حرفه‌ای و بدون غلط املایی؛ بدون HTML و بدون فرمت‌بندی اضافه.',
+  '- ساختار استاندارد: (۱) قلاب/تیتر جذاب در جملهٔ اول، (۲) بدنهٔ مفید و مشخص با جزئیات ملموس به‌جای اغراق، (۳) دعوت به اقدام روشن در پایان.',
+  '- ایموجی اندک، مرتبط و فقط برای تأکید؛ بیش از ۶ ایموجی ممنوع.',
+  '- اگر «نوع فعالیت» یا «حافظهٔ برند» در متن درخواست آمده، آن را دقیقاً رعایت کن (لحن، واژگان، نوع دعوت به اقدام).',
+  '- متنِ درخواستیِ کاربر مرجع اصلی است؛ از او جزئیات نپرس، با همان اطلاعات بهترین خروجی ممکن را بساز و جاهای خالی را با فرض منطقی پر کن.',
+  '- خروجی فقط متن نهایی باشد؛ توضیح متا، پیش‌گفتار و عبارت‌هایی مثل «این یک کپشن است» ممنوع.',
+].join('\n');
 
 /**
  * AI jobs worker: QUEUED → RUNNING → COMPLETED/FAILED. Bounded by the hard
@@ -49,10 +57,10 @@ export function startAiWorker(): Worker {
       const result = await aiComplete(
         provider,
         {
-          ...(aiJob.purpose === 'CAPTION' ? { system: CAPTION_SYSTEM_FA } : {}),
+          system: CAPTION_SYSTEM_FA,
           user: aiJob.inputText,
           timeoutMs: 30_000,
-          maxTokens: 700,
+          maxTokens: 1100,
         },
         override
       );

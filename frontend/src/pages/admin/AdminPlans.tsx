@@ -272,7 +272,7 @@ export default function AdminPlans() {
           <h2>اشتراک‌ها (پلن‌ها)</h2>
           <p>تعریف و ویرایش پلن‌های اشتراک سامانه</p>
         </div>
-        <Button data-tour="admpl-new" onClick={openCreate}>+ افزودن پلن</Button>
+        <Button onClick={openCreate}>+ افزودن پلن</Button>
       </div>
 
       <Card>

@@ -571,6 +571,7 @@ export function DashboardLayout() {
       </footer>
 
       {/* Mobile bottom navigation (≤768px, CSS-hidden on desktop) */}
+      <SupportChatWidget lifted />
       <nav className="bottomnav" aria-label="ناوبری موبایل">
         <span
           className="bottomnav__indicator"

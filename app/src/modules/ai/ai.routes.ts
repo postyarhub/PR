@@ -69,6 +69,7 @@ export async function registerAiRoutes(app: FastifyInstance): Promise<void> {
     audience: z.string().max(300).nullable().optional(),
     toneNotes: z.string().max(300).nullable().optional(),
     contentNotes: z.string().max(500).nullable().optional(),
+    activityType: z.string().max(40).nullable().optional(),
   }).strict();
 
   app.put('/ai/brand-profile', { preHandler: app.requireAuth, config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (req) => req.user?.id ?? req.ip } } }, async (req) => {

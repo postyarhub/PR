@@ -7,14 +7,19 @@ import { getDb } from '../../db/client.js';
 import { supportChatMessages, supportChatSessions, systemSettings } from '../../db/schema.js';
 import { aiComplete } from '../../providers/ai/ai-providers.js';
 import { getAiSettings, resolveAiRuntimeOverride } from '../admin/system-settings.service.js';
+import { createLogger } from '../../core/logger.js';
 
 /* ------------------------------------------------------------------ */
-/* چت آنلاین پشتیبانی سایت (فاز ۹)                                     */
-/*  - عمومی (بدون لاگین): session / message / messages / status         */
-/*  - وقتی «پشتیبان آنلاین» خاموش و AI فعال است، پاسخ دوستانه و سادهٔ    */
-/*    فارسی با موتور AI خود پنل (همراه fallback محلی) تولید می‌شود       */
-/*  - ادمین: settings / sessions / messages / reply با گارد admin.access */
+/* چت آنلاین پشتیبانی سایت — نسخهٔ ۲ (فاز ۱۰)                          */
+/*  - خودسازی اسکیمای چت هنگام بوت (CREATE TABLE IF NOT EXISTS + ALTER  */
+/*    ADD COLUMN IF NOT EXISTS) — دیگر وابسته به کشف فایل env نیست      */
+/*  - شناسایی خودکار کاربر لاگین‌شده (کوکی py_session در onRequest      */
+/*    همیشه resolve می‌شود؛ req.user در همین مسیرهای عمومی هم در دسترس است) */
+/*  - مهمان: نام + (ایمیل یا موبایل) پیش از شروع چت                     */
+/*  - نام پشتیبانِ پاسخ‌دهنده روی هر پیام AGENT ثبت می‌شود               */
 /* ------------------------------------------------------------------ */
+
+const log = createLogger('support-chat');
 
 interface SupportChatSettingsDoc {
   online: boolean;
@@ -44,7 +49,11 @@ function sendError(reply: FastifyReply, statusCode: number, code: string, messag
 }
 
 const ulidSchema = z.string().regex(/^[0-9A-HJKMNP-TV-Z]{26}$/i);
-const sessionSchema = z.object({ displayName: z.string().trim().min(1).max(80).optional() });
+const contactSchema = z.string().trim().min(5).max(120);
+const sessionSchema = z.object({
+  displayName: z.string().trim().min(1).max(80).optional(),
+  contact: contactSchema.optional(),
+});
 const messageSchema = z.object({
   sessionId: ulidSchema,
   visitorToken: z.string().regex(/^[0-9a-f]{32}$/),
@@ -56,6 +65,12 @@ const chatSettingsSchema = z.object({
   aiEnabled: z.boolean().optional(),
   welcome: z.string().trim().min(1).max(300).optional(),
 });
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PHONE_RE = /^(\+?98|0)?9\d{9}$/;
+function validContact(v: string): boolean {
+  return EMAIL_RE.test(v.trim()) || PHONE_RE.test(v.replace(/[\s-]/g, ''));
+}
 
 async function readChatSettings(): Promise<SupportChatSettingsDoc> {
   const rows = await getDb().select().from(systemSettings).where(eq(systemSettings.settingKey, 'support_chat')).limit(1);
@@ -80,6 +95,49 @@ async function writeChatSettings(patch: Partial<SupportChatSettingsDoc>): Promis
   return next;
 }
 
+/** خودسازی اسکیمای فاز ۱۰ هنگام بوت — idempotent و بی‌خطر برای اجرای مکرر. */
+async function ensureFaz10Schema(): Promise<void> {
+  const db = getDb();
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS support_chat_sessions (
+  id CHAR(26) NOT NULL PRIMARY KEY,
+  visitor_token VARCHAR(64) NOT NULL,
+  display_name VARCHAR(80) NULL,
+  contact VARCHAR(120) NULL,
+  user_id CHAR(26) NULL,
+  source VARCHAR(12) NOT NULL DEFAULT 'GUEST',
+  last_message_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_sc_sessions_visitor (visitor_token),
+  KEY idx_sc_sessions_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS support_chat_messages (
+  id CHAR(26) NOT NULL PRIMARY KEY,
+  session_id CHAR(26) NOT NULL,
+  role ENUM('VISITOR','AI','AGENT') NOT NULL,
+  text TEXT NOT NULL,
+  agent_name VARCHAR(80) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_sc_messages_session (session_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `ALTER TABLE support_chat_sessions ADD COLUMN IF NOT EXISTS contact VARCHAR(120) NULL`,
+    `ALTER TABLE support_chat_sessions ADD COLUMN IF NOT EXISTS user_id CHAR(26) NULL`,
+    `ALTER TABLE support_chat_sessions ADD COLUMN IF NOT EXISTS source VARCHAR(12) NOT NULL DEFAULT 'GUEST'`,
+    `ALTER TABLE support_chat_messages ADD COLUMN IF NOT EXISTS agent_name VARCHAR(80) NULL`,
+    `ALTER TABLE tenant_brand_profile ADD COLUMN IF NOT EXISTS activity_type VARCHAR(40) NULL`,
+  ];
+  for (const stmt of statements) {
+    try {
+      await db.execute(stmt);
+    } catch (err) {
+      // 1060 = duplicate column (MySQL بدون IF NOT EXISTS) — بی‌خطر و نرمال.
+      const code = (err as { errno?: number; code?: string })?.errno ?? (err as { code?: string })?.code;
+      log.warn({ code: String(code), statement: stmt.slice(0, 40) }, 'faz10_schema_ensure_skipped');
+    }
+  }
+  log.info('faz10_schema_ensure_done');
+}
+
 /** پاسخ دوستانهٔ هوش مصنوعی با موتور AI خود پنل؛ در هر خطا، متن امن بازمی‌گردد. */
 async function aiFriendReply(history: Array<{ role: string; text: string }>, question: string): Promise<string> {
   try {
@@ -102,20 +160,55 @@ async function aiFriendReply(history: Array<{ role: string; text: string }>, que
 export async function registerSupportChatRoutes(app: FastifyInstance): Promise<void> {
   const access = { preHandler: [app.requirePermission('admin.access')] };
 
-  // ---- عمومی (بازدیدکنندهٔ سایت) ----
+  // خودسازی اسکیمای چت در بوت (بی‌صدا؛ اختلالی در راه‌اندازی ایجاد نمی‌کند).
+  void ensureFaz10Schema().catch((err) => {
+    log.warn({ errorName: err instanceof Error ? err.name : 'Error' }, 'faz10_schema_ensure_failed');
+  });
+
+  // ---- عمومی (بازدیدکنندهٔ سایت / کاربر لاگین‌شده) ----
 
   app.post('/support-chat/session', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req: FastifyRequest, reply: FastifyReply) => {
     const parsed = sessionSchema.safeParse(req.body ?? {});
-    if (!parsed.success) return sendError(reply, 400, 'VALIDATION_ERROR', 'نام نمایشی معتبر نیست.');
+    if (!parsed.success) return sendError(reply, 400, 'VALIDATION_ERROR', 'نام نمایشی یا راه تماس معتبر نیست.');
     const id = ulid();
     const visitorToken = randomBytes(16).toString('hex');
-    await getDb().insert(supportChatSessions).values({ id, visitorToken, displayName: parsed.data.displayName ?? null });
+    const user = req.user ?? null;
+    if (user) {
+      // شناسایی خودکار از حساب؛ فرم لازم نیست.
+      const accountName = `${user.firstName} ${user.lastName}`.trim();
+      await getDb().insert(supportChatSessions).values({
+        id,
+        visitorToken,
+        displayName: accountName || (parsed.data.displayName ?? null),
+        contact: user.email ?? null,
+        userId: user.id,
+        source: 'ACCOUNT',
+      });
+      return { success: true, data: { sessionId: id, visitorToken } };
+    }
+    const displayName = parsed.data.displayName?.trim();
+    const contact = parsed.data.contact?.trim();
+    if (!displayName || displayName.length < 2) {
+      return sendError(reply, 400, 'INTRO_REQUIRED', 'برای شروع گفتگو، نام و نام خانوادگی لازم است.');
+    }
+    if (!contact || !validContact(contact)) {
+      return sendError(reply, 400, 'INTRO_REQUIRED', 'یک ایمیل معتبر یا شمارهٔ موبایل معتبر وارد کنید.');
+    }
+    await getDb().insert(supportChatSessions).values({ id, visitorToken, displayName, contact, source: 'GUEST' });
     return { success: true, data: { sessionId: id, visitorToken } };
   });
 
-  app.get('/support-chat/status', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async () => {
+  app.get('/support-chat/status', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req: FastifyRequest) => {
     const settings = await readChatSettings();
-    return { success: true, data: settings };
+    const user = req.user ?? null;
+    return {
+      success: true,
+      data: {
+        ...settings,
+        authenticated: !!user,
+        displayName: user ? `${user.firstName} ${user.lastName}`.trim() || user.email : null,
+      },
+    };
   });
 
   app.get('/support-chat/messages', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req: FastifyRequest, reply: FastifyReply) => {
@@ -196,6 +289,8 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
         items: rows.map((r) => ({
           id: r.id,
           displayName: r.displayName,
+          contact: r.contact,
+          source: r.source,
           lastMessageAt: r.lastMessageAt,
           lastPreview: lastBySession.get(r.id) ?? null,
           messageCount: countBySession.get(r.id) ?? 0,
@@ -221,12 +316,14 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     const session = (await getDb().select({ id: supportChatSessions.id }).from(supportChatSessions)
       .where(eq(supportChatSessions.id, id)).limit(1))[0];
     if (!session) return sendError(reply, 404, 'SESSION_NOT_FOUND', 'گفتگو یافت نشد.');
+    const agent = req.user ?? null;
+    const agentName = agent ? `${agent.firstName} ${agent.lastName}`.trim() || agent.email : null;
     const msgId = ulid();
-    await getDb().insert(supportChatMessages).values({ id: msgId, sessionId: id, role: 'AGENT', text: parsed.data.text });
+    await getDb().insert(supportChatMessages).values({ id: msgId, sessionId: id, role: 'AGENT', text: parsed.data.text, agentName });
     await getDb().update(supportChatSessions).set({ lastMessageAt: new Date() }).where(eq(supportChatSessions.id, id));
     return {
       success: true,
-      data: { reply: { id: msgId, role: 'AGENT', text: parsed.data.text, createdAt: new Date().toISOString() } },
+      data: { reply: { id: msgId, role: 'AGENT', text: parsed.data.text, agentName, createdAt: new Date().toISOString() } },
     };
   });
 }
