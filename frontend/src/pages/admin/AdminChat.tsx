@@ -5,10 +5,10 @@ import { api } from '../../lib/api';
 import { faDateTime, faDateLong, faDigits } from '../../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* صندوق «چت پشتیبانی سایت» — نسخهٔ ۳ (فاز ۱۱) — پنل مدیریت             */
-/*  + کارت «ظاهر و شخصی‌سازی»: رنگ اصلی، سبک دکمه، جای دکمه، فونت،      */
-/*    سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض — اعمال فوری روی ویجت     */
-/*  + بارگیری مقاوم (فاز ۱۰) + هویت کامل + تاریخ شمسی دقیق              */
+/* صندوق «چت پشتیبانی سایت» — نسخهٔ ۴ (فاز ۱۲) — تنظیمات عمیق           */
+/*  سه تب: عمومی / ظاهر و شخصی‌سازی / پاسخ‌گوی هوشمند                    */
+/*  + قالب‌های آمادهٔ ظاهر (یک‌کلیکی) + پیش‌نمایش زنده داخل خود پنل       */
+/*  + لحن هوش مصنوعی، پیام offline و پیام‌های پیشنهادی قابل ویرایش       */
 /* ------------------------------------------------------------------ */
 
 interface ChatMsg {
@@ -38,12 +38,20 @@ export interface ChatAppearance {
   logoUrl: string;
   headerTitle: string;
   showPulse: boolean;
+  headerStyle: 'gradient' | 'solid';
+  visitorBubbleColor: string;
+  launcherSize: 'sm' | 'md' | 'lg';
+  tooltipText: string;
+  showTimestamps: boolean;
 }
 
 interface ChatSettings {
   online: boolean;
   aiEnabled: boolean;
   welcome: string;
+  aiTone: 'friendly' | 'formal' | 'brief';
+  offlineMessage: string;
+  suggestions: string[];
   appearance: ChatAppearance;
 }
 
@@ -59,7 +67,21 @@ const DEFAULT_APPEARANCE: ChatAppearance = {
   logoUrl: '/images/logo.webp',
   headerTitle: 'پشتیبانی پُست‌یار',
   showPulse: true,
+  headerStyle: 'gradient',
+  visitorBubbleColor: '',
+  launcherSize: 'md',
+  tooltipText: '💬 گفتگو با پشتیبانی',
+  showTimestamps: true,
 };
+
+const PRESETS: Array<{ key: string; label: string; patch: Partial<ChatAppearance> }> = [
+  { key: 'postyar', label: '🟣 پُست‌یار (پیش‌فرض)', patch: { accentColor: '', buttonStyle: 'gradient', headerStyle: 'gradient', visitorBubbleColor: '' } },
+  { key: 'trust', label: '🔵 آبی اعتماد', patch: { accentColor: '#2563eb', buttonStyle: 'solid', headerStyle: 'solid', visitorBubbleColor: '#1d4ed8' } },
+  { key: 'calm', label: '🟢 سبز آرام', patch: { accentColor: '#059669', buttonStyle: 'gradient', headerStyle: 'gradient', visitorBubbleColor: '' } },
+  { key: 'mono', label: '⚫ تک‌رنگ حرفه‌ای', patch: { accentColor: '#334155', buttonStyle: 'outline', headerStyle: 'solid', visitorBubbleColor: '' } },
+];
+
+const AI_TONE_FA: Record<ChatSettings['aiTone'], string> = { friendly: 'دوستانه و صمیمی (پیشنهادی)', formal: 'رسمی و مودبانه', brief: 'خیلی کوتاه و کاربردی' };
 
 const bubbleFor = (role: ChatMsg['role']): { alignSelf: string; background: string; color: string } =>
   role === 'VISITOR'
@@ -68,9 +90,11 @@ const bubbleFor = (role: ChatMsg['role']): { alignSelf: string; background: stri
 
 export default function AdminChat() {
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'general' | 'appearance' | 'ai'>('general');
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [welcomeInput, setWelcomeInput] = useState('');
   const [appearance, setAppearance] = useState<ChatAppearance>(DEFAULT_APPEARANCE);
+  const [suggestionsText, setSuggestionsText] = useState('');
   const [sessions, setSessions] = useState<ChatSessionRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [thread, setThread] = useState<ChatMsg[]>([]);
@@ -89,6 +113,7 @@ export default function AdminChat() {
       const s = await api.get<ChatSettings>('/admin/support-chat/settings');
       setSettings(s);
       setWelcomeInput(s.welcome);
+      setSuggestionsText((s.suggestions ?? []).join(' | '));
       setAppearance({ ...DEFAULT_APPEARANCE, ...(s.appearance ?? {}) });
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'بارگیری تنظیمات ناموفق بود.');
@@ -140,20 +165,25 @@ export default function AdminChat() {
     setSavingSettings(true);
     setSettingsError('');
     try {
+      const suggestions = suggestionsText.split('|').map((x) => x.trim()).filter(Boolean).slice(0, 4);
       const s = await api.patch<ChatSettings>('/admin/support-chat/settings', {
         online: settings.online,
         aiEnabled: settings.aiEnabled,
         welcome: welcomeInput.trim() || undefined,
+        aiTone: settings.aiTone,
+        offlineMessage: settings.offlineMessage,
+        suggestions,
         appearance,
       });
       setSettings(s);
       setAppearance({ ...DEFAULT_APPEARANCE, ...(s.appearance ?? {}) });
+      setSuggestionsText((s.suggestions ?? []).join(' | '));
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'ذخیرهٔ تنظیمات ناموفق بود.');
     } finally {
       setSavingSettings(false);
     }
-  }, [settings, welcomeInput, appearance]);
+  }, [settings, welcomeInput, appearance, suggestionsText]);
 
   if (loading) return <PageLoading />;
 
@@ -166,12 +196,25 @@ export default function AdminChat() {
     borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-2)',
     color: 'var(--text)', padding: '8px 11px', fontSize: 12.5, fontFamily: 'inherit',
   };
+  const tabBtn = (active: boolean): CSSProperties => ({
+    padding: '10px 18px', borderRadius: '13px 13px 0 0', border: '1px solid var(--border)', borderBottom: active ? '1px solid var(--surface)' : '1px solid var(--border)',
+    background: active ? 'var(--surface)' : 'var(--surface-2)', color: active ? 'var(--brand)' : 'var(--text-2)',
+    fontWeight: active ? 850 : 650, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit',
+  });
+
+  // رنگ‌های پیش‌نمایش زندهٔ داخل پنل
+  const accent = appearance.accentColor.trim();
+  const brand = /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : 'var(--brand)';
+  const brandDeep = /^#[0-9a-fA-F]{6}$/.test(accent) ? `color-mix(in srgb, ${accent} 68%, #221a4e)` : '#7c3aed';
+  const fabBg = appearance.buttonStyle === 'outline' ? 'var(--surface)' : appearance.buttonStyle === 'solid' ? brand : `linear-gradient(135deg, ${brand} 0%, ${brandDeep} 100%)`;
+  const headerBg = appearance.headerStyle === 'solid' ? brand : `linear-gradient(135deg, ${brand} 0%, ${brandDeep} 100%)`;
+  const fabSizePx = appearance.launcherSize === 'sm' ? 40 : appearance.launcherSize === 'lg' ? 56 : 48;
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div className="adm-page-head">
         <h2>چت پشتیبانی سایت</h2>
-        <p>گفتگوی آنلاین با بازدیدکنندگان سایت؛ وقتی پشتیبان آنلاین نباشد، هوش مصنوعی با لحن دوستانه پاسخ می‌دهد و حتی محتوا می‌سازد. تاریخ و ساعت همهٔ رویدادها شمسی و دقیق است.</p>
+        <p>گفتگوی آنلاین با بازدیدکنندگان سایت؛ وقتی پشتیبان آنلاین نباشد، هوش مصنوعی با لحن دلخواه شما پاسخ می‌دهد و حتی محتوا می‌سازد. تنظیمات کامل مثل سرویس‌های حرفه‌ای چت آنلاین، از همین صفحه.</p>
       </div>
 
       {settingsError && <div role="alert" style={warnStyle}>{settingsError}</div>}
@@ -179,53 +222,72 @@ export default function AdminChat() {
 
       {settings && (
         <Card pad="lg">
-          <div data-tour="admchat-settings" style={{ display: 'grid', gap: 14 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Toggle checked={settings.online} onChange={(v) => setSettings({ ...settings, online: v })} label="پشتیبان آنلاین است" />
-                <span style={{ fontSize: 13, fontWeight: 700 }}>پشتیبان آنلاین است</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Toggle checked={settings.aiEnabled} onChange={(v) => setSettings({ ...settings, aiEnabled: v })} label="پاسخ‌گویی هوش مصنوعی" />
-                <span style={{ fontSize: 13, fontWeight: 700 }}>پاسخ‌گویی هوش مصنوعی (وقتی آنلاین نیستیم)</span>
-              </div>
+          <div data-tour="admchat-settings" style={{ display: 'grid', gap: 0 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" style={tabBtn(tab === 'general')} onClick={() => setTab('general')}>⚙️ عمومی</button>
+              <button type="button" style={tabBtn(tab === 'appearance')} onClick={() => setTab('appearance')}>🎨 ظاهر و شخصی‌سازی</button>
+              <button type="button" style={tabBtn(tab === 'ai')} onClick={() => setTab('ai')}>🤖 پاسخ‌گوی هوشمند</button>
             </div>
-            <label style={{ display: 'grid', gap: 6, fontSize: 12.5, color: 'var(--text-2)' }}>
-              پیام خوش‌آمد گفتگو
-              <textarea
-                value={welcomeInput}
-                onChange={(e) => setWelcomeInput(e.target.value)}
-                rows={2}
-                maxLength={300}
-                style={{
-                  borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)',
-                  color: 'var(--text)', padding: '9px 12px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical',
-                }}
-              />
-            </label>
 
-            <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 12, display: 'grid', gap: 12 }}>
-              <strong style={{ fontSize: 13.5 }}>🎨 ظاهر و شخصی‌سازی ویجت چت</strong>
+            <div style={{ borderTop: '1px solid var(--border)', padding: '16px 2px 2px', display: tab === 'general' ? 'grid' : 'none', gap: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Toggle checked={settings.online} onChange={(v) => setSettings({ ...settings, online: v })} label="پشتیبان آنلاین است" />
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>پشتیبان آنلاین است</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Toggle checked={settings.aiEnabled} onChange={(v) => setSettings({ ...settings, aiEnabled: v })} label="پاسخ‌گویی هوش مصنوعی" />
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>پاسخ‌گویی هوش مصنوعی (وقتی آنلاین نیستیم)</span>
+                </div>
+              </div>
+              <label style={{ display: 'grid', gap: 6, fontSize: 12.5, color: 'var(--text-2)' }}>
+                پیام خوش‌آمد گفتگو
+                <textarea
+                  value={welcomeInput}
+                  onChange={(e) => setWelcomeInput(e.target.value)}
+                  rows={2}
+                  maxLength={300}
+                  style={{ borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', padding: '9px 12px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }}
+                />
+              </label>
+              <label style={{ display: 'grid', gap: 6, fontSize: 12.5, color: 'var(--text-2)' }}>
+                پیام حالت offline (وقتی پشتیبان آنلاین نیست و AI هم خاموش است)
+                <textarea
+                  value={settings.offlineMessage}
+                  onChange={(e) => setSettings({ ...settings, offlineMessage: e.target.value })}
+                  rows={2}
+                  maxLength={300}
+                  style={{ borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', padding: '9px 12px', fontSize: 13, fontFamily: 'inherit', resize: 'vertical' }}
+                />
+              </label>
+            </div>
+
+            <div style={{ borderTop: '1px solid var(--border)', padding: '16px 2px 2px', display: tab === 'appearance' ? 'grid' : 'none', gap: 14 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {PRESETS.map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    onClick={() => setAppearance({ ...appearance, ...p.patch })}
+                    style={{ padding: '8px 14px', borderRadius: 999, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                 <label style={labelStyle}>
                   رنگ اصلی (حاشیهٔ رنگ سایت یا هر رنگ دلخواه)
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <input
-                      type="color"
-                      value={appearance.accentColor || '#4f6ef7'}
-                      onChange={(e) => setAppearance({ ...appearance, accentColor: e.target.value })}
-                      aria-label="انتخاب رنگ اصلی چت"
-                      style={{ width: 44, height: 34, borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface)', padding: 3, cursor: 'pointer' }}
-                    />
-                    <input
-                      value={appearance.accentColor}
-                      onChange={(e) => setAppearance({ ...appearance, accentColor: e.target.value.trim() })}
-                      placeholder="خالی = رنگ برند سایت"
-                      dir="ltr"
-                      maxLength={7}
-                      aria-label="کد رنگ اصلی"
-                      style={selectStyle}
-                    />
+                    <input type="color" value={appearance.accentColor || '#4f6ef7'} onChange={(e) => setAppearance({ ...appearance, accentColor: e.target.value })} aria-label="انتخاب رنگ اصلی چت" style={{ width: 44, height: 34, borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface)', padding: 3, cursor: 'pointer' }} />
+                    <input value={appearance.accentColor} onChange={(e) => setAppearance({ ...appearance, accentColor: e.target.value.trim() })} placeholder="خالی = رنگ برند سایت" dir="ltr" maxLength={7} aria-label="کد رنگ اصلی" style={selectStyle} />
+                  </div>
+                </label>
+                <label style={labelStyle}>
+                  رنگ حباب پیام بازدیدکننده
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <input type="color" value={appearance.visitorBubbleColor || '#334155'} onChange={(e) => setAppearance({ ...appearance, visitorBubbleColor: e.target.value })} aria-label="رنگ حباب بازدیدکننده" style={{ width: 44, height: 34, borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface)', padding: 3, cursor: 'pointer' }} />
+                    <input value={appearance.visitorBubbleColor} onChange={(e) => setAppearance({ ...appearance, visitorBubbleColor: e.target.value.trim() })} placeholder="خالی = همان رنگ اصلی" dir="ltr" maxLength={7} aria-label="کد رنگ حباب" style={selectStyle} />
                   </div>
                 </label>
                 <label style={labelStyle}>
@@ -237,10 +299,25 @@ export default function AdminChat() {
                   </select>
                 </label>
                 <label style={labelStyle}>
+                  سبک هدر گفتگو
+                  <select value={appearance.headerStyle} onChange={(e) => setAppearance({ ...appearance, headerStyle: e.target.value as ChatAppearance['headerStyle'] })} style={selectStyle}>
+                    <option value="gradient">گرادیان (پیشنهادی)</option>
+                    <option value="solid">تک‌رنگ</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
                   جای دکمه
                   <select value={appearance.buttonPosition} onChange={(e) => setAppearance({ ...appearance, buttonPosition: e.target.value as ChatAppearance['buttonPosition'] })} style={selectStyle}>
                     <option value="right">پایین چپ (RTL — پیش‌فرض)</option>
                     <option value="left">پایین راست</option>
+                  </select>
+                </label>
+                <label style={labelStyle}>
+                  اندازهٔ دکمه
+                  <select value={appearance.launcherSize} onChange={(e) => setAppearance({ ...appearance, launcherSize: e.target.value as ChatAppearance['launcherSize'] })} style={selectStyle}>
+                    <option value="sm">کوچک</option>
+                    <option value="md">متوسط (پیش‌فرض)</option>
+                    <option value="lg">بزرگ</option>
                   </select>
                 </label>
                 <label style={labelStyle}>
@@ -261,48 +338,78 @@ export default function AdminChat() {
                 </label>
                 <label style={labelStyle}>
                   عنوان هدر گفتگو
-                  <input
-                    value={appearance.headerTitle}
-                    onChange={(e) => setAppearance({ ...appearance, headerTitle: e.target.value })}
-                    maxLength={40}
-                    aria-label="عنوان هدر گفتگو"
-                    style={selectStyle}
-                  />
+                  <input value={appearance.headerTitle} onChange={(e) => setAppearance({ ...appearance, headerTitle: e.target.value })} maxLength={40} aria-label="عنوان هدر گفتگو" style={selectStyle} />
+                </label>
+                <label style={labelStyle}>
+                  متن راهنمای دکمه (Tooltip)
+                  <input value={appearance.tooltipText} onChange={(e) => setAppearance({ ...appearance, tooltipText: e.target.value })} maxLength={40} aria-label="متن Tooltip دکمه" style={selectStyle} />
                 </label>
                 <label style={labelStyle}>
                   نشانی تصویر لوگو
-                  <input
-                    value={appearance.logoUrl}
-                    onChange={(e) => setAppearance({ ...appearance, logoUrl: e.target.value })}
-                    placeholder="/images/logo.webp"
-                    dir="ltr"
-                    maxLength={200}
-                    aria-label="نشانی لوگوی چت"
-                    style={selectStyle}
-                  />
+                  <input value={appearance.logoUrl} onChange={(e) => setAppearance({ ...appearance, logoUrl: e.target.value })} placeholder="/images/logo.webp" dir="ltr" maxLength={200} aria-label="نشانی لوگوی چت" style={selectStyle} />
                 </label>
                 <div style={labelStyle}>
-                  حلقهٔ نبض دکمه
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Toggle checked={appearance.showPulse} onChange={(v) => setAppearance({ ...appearance, showPulse: v })} label="حلقهٔ نبض" />
-                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>{appearance.showPulse ? 'روشن' : 'خاموش'}</span>
+                  کلیدهای نمایشی
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Toggle checked={appearance.showPulse} onChange={(v) => setAppearance({ ...appearance, showPulse: v })} label="حلقهٔ نبض" />
+                      <span style={{ fontSize: 12, color: 'var(--text-2)' }}>حلقهٔ نبض دکمه</span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Toggle checked={appearance.showTimestamps} onChange={(v) => setAppearance({ ...appearance, showTimestamps: v })} label="ساعت پیام‌ها" />
+                      <span style={{ fontSize: 12, color: 'var(--text-2)' }}>ساعت هر پیام</span>
+                    </div>
                   </div>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>پیش‌نمایش لوگو:</span>
-                <img
-                  src={appearance.logoUrl || '/images/logo.webp'}
-                  alt="پیش‌نمایش لوگو"
-                  style={{ width: 38, height: 38, borderRadius: 999, objectFit: 'cover', border: '1px solid var(--border)' }}
-                  onError={(e) => { e.currentTarget.style.opacity = '0.3'; }}
-                />
-                <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>پیش‌نمایش رنگ:</span>
-                <span aria-hidden="true" style={{ width: 38, height: 26, borderRadius: 8, display: 'inline-block', border: '1px solid var(--border)', background: appearance.accentColor || 'var(--brand)' }} />
+
+              <div style={{ border: '1px dashed var(--border)', borderRadius: 14, padding: 14, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', background: 'var(--surface-2)' }}>
+                <strong style={{ fontSize: 12.5 }}>پیش‌نمایش زنده:</strong>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: appearance.buttonPosition === 'left' ? 'flex-start' : 'flex-end', flex: 1, minWidth: 220 }}>
+                  <div style={{ width: 190, borderRadius: 13, overflow: 'hidden', border: '1px solid var(--border)', boxShadow: '0 8px 22px rgba(9,16,38,0.15)' }}>
+                    <div style={{ background: headerBg, color: '#fff', padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 7 }}>
+                      <img src={appearance.logoUrl || '/images/logo.webp'} alt="" style={{ width: 20, height: 20, borderRadius: 999, objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                      <span style={{ fontSize: 10.5, fontWeight: 800 }}>{appearance.headerTitle}</span>
+                    </div>
+                    <div style={{ padding: 8, display: 'grid', gap: 5, background: 'var(--surface)' }}>
+                      <span style={{ alignSelf: 'flex-start', background: 'var(--surface-2)', borderRadius: 10, padding: '4px 8px', fontSize: 9.5 }}>سلام! چطور کمکتان کنم؟</span>
+                      <span style={{ alignSelf: 'flex-end', background: appearance.visitorBubbleColor.trim() || brand, color: '#fff', borderRadius: 10, padding: '4px 8px', fontSize: 9.5 }}>سلام، تعرفه‌ها چطور است؟</span>
+                    </div>
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    style={{ width: fabSizePx, height: fabSizePx, borderRadius: 999, border: appearance.buttonStyle === 'outline' ? `2px solid ${brand}` : 'none', background: fabBg, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 20px rgba(9,16,38,0.25)' }}
+                  >
+                    <img src={appearance.logoUrl || '/images/logo.webp'} alt="" style={{ width: fabSizePx * 0.58, height: fabSizePx * 0.58, borderRadius: 999, objectFit: 'cover', background: appearance.buttonStyle === 'outline' ? 'transparent' : 'rgba(255,255,255,0.92)', padding: appearance.buttonStyle === 'outline' ? 0 : 3 }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                  </span>
+                </div>
               </div>
             </div>
 
-            <div>
+            <div style={{ borderTop: '1px solid var(--border)', padding: '16px 2px 2px', display: tab === 'ai' ? 'grid' : 'none', gap: 14 }}>
+              <label style={labelStyle}>
+                لحن پاسخ‌گویی هوش مصنوعی
+                <select value={settings.aiTone} onChange={(e) => setSettings({ ...settings, aiTone: e.target.value as ChatSettings['aiTone'] })} style={selectStyle}>
+                  {Object.entries(AI_TONE_FA).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
+              <label style={{ display: 'grid', gap: 6, fontSize: 12.5, color: 'var(--text-2)' }}>
+                پیام‌های پیشنهادی شروع گفتگو (حداکثر ۴ مورد — با «|» جدا کنید)
+                <input
+                  value={suggestionsText}
+                  onChange={(e) => setSuggestionsText(e.target.value)}
+                  maxLength={300}
+                  placeholder="چطور کانالم را وصل کنم؟ | تعرفه‌ها چطور است؟"
+                  aria-label="پیام‌های پیشنهادی"
+                  style={{ borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', padding: '9px 12px', fontSize: 13, fontFamily: 'inherit' }}
+                />
+              </label>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)', lineHeight: 1.9 }}>
+                دستیار فقط از حقایق مستند پُست‌یار پاسخ می‌دهد؛ اگر سؤال خارج از آن باشد، صادقانه راهنمایی می‌کند. برای کاربران لاگین‌شده، «حافظهٔ برند» حسابشان به پاسخ‌ها و محتوای ساخته‌شده تزریق می‌شود.
+              </p>
+            </div>
+
+            <div style={{ padding: '16px 2px 2px' }}>
               <Button onClick={() => void saveSettings()} loading={savingSettings}>ذخیرهٔ تنظیمات چت</Button>
             </div>
           </div>
@@ -380,10 +487,7 @@ export default function AdminChat() {
                 placeholder="پاسخ پشتیبان…"
                 aria-label="پاسخ پشتیبان"
                 maxLength={1500}
-                style={{
-                  flex: 1, minWidth: 0, borderRadius: 10, border: '1px solid var(--border)',
-                  background: 'var(--surface-2)', color: 'var(--text)', padding: '9px 12px', fontSize: 13, fontFamily: 'inherit',
-                }}
+                style={{ flex: 1, minWidth: 0, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', padding: '9px 12px', fontSize: 13, fontFamily: 'inherit' }}
               />
               <Button type="submit" loading={sending} disabled={!reply.trim()}>ارسال پاسخ</Button>
             </form>

@@ -2,8 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiRequestError, type BotDto } from '../../lib/api';
 import { Button, Card, ConfirmDialog, EmptyState, PageLoading, Pagination } from '../../components/ui';
-import { faNumber, faRelative } from '../../lib/format';
+import { faDigits, faNumber, faRelative } from '../../lib/format';
 import { useToast } from '../../lib/toast';
+
+/* ------------------------------------------------------------------ */
+/* گردش‌کارها — نسخهٔ ۲ (فاز ۱۲): بازطراحی حرفه‌ای و ساده               */
+/*  - قالب‌های آمادهٔ یک‌کلیکی (خوش‌آمدگویی، معرفی فروشگاه، ...)          */
+/*  - راهنمای سادهٔ مفهوم گردش‌کار + کارت‌های وضعیت شفاف                 */
+/* ------------------------------------------------------------------ */
 
 interface WorkflowRow {
   id: string;
@@ -13,6 +19,14 @@ interface WorkflowRow {
   runCount?: number | null;
   createdAt?: string | null;
 }
+
+/** قالب‌های آماده — با کلیک، سازندهٔ گردش‌کار با مراحل پرشده باز می‌شود. */
+const WF_TEMPLATES: Array<{ key: string; icon: string; title: string; desc: string }> = [
+  { key: 'welcome', icon: '👋', title: 'خوش‌آمدگویی', desc: 'اولین پیام به کاربر تازه + معرفی کوتاه' },
+  { key: 'shop-intro', icon: '🛍', title: 'معرفی فروشگاه', desc: 'معرفی محصولات + دکمهٔ مشاهده فروشگاه' },
+  { key: 'keyword-reply', icon: '💬', title: 'پاسخ به کلیدواژه', desc: 'اگر کاربر کلمه‌ای فرستاد، پیام مشخص جواب بدهد' },
+  { key: 'ai-support', icon: '🤖', title: 'پشتیبان هوشمند', desc: 'پاسخ خودکار با هوش مصنوعی به سؤال کاربر' },
+];
 
 export default function Workflows() {
   const toast = useToast();
@@ -80,16 +94,49 @@ export default function Workflows() {
   };
 
   const target = items.find((w) => w.id === deleteId);
+  const activeCount = items.filter((w) => Boolean(w.isEnabled)).length;
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div>
           <h1 style={{ fontSize: 21, fontWeight: 800 }}>گردش‌کارها</h1>
-          <p style={{ color: 'var(--text-2)', fontSize: 13.5 }}>اتوماسیون ارسال پیام بدون کدنویسی؛ زنجیره‌ای از پیام‌ها، شرط‌ها و توقف‌ها.</p>
+          <p style={{ color: 'var(--text-2)', fontSize: 13.5, margin: '4px 0 0' }}>
+            {total > 0
+              ? `${faNumber(total)} گردش‌کار · ${faDigits(activeCount)} فعال`
+              : 'اتوماسیون ارسال پیام بدون کدنویسی؛ مثل یک کارمند خودکار که طبق دستور شما پیام می‌دهد.'}
+          </p>
         </div>
         <Link to="/dashboard/workflows/new" className="btn btn-primary" style={{ display: 'inline-flex' }}>+ گردش‌کار جدید</Link>
       </div>
+
+      {/* راهنمای سادهٔ مفهوم + قالب‌های آماده */}
+      <Card style={{ marginBottom: 16, borderColor: 'color-mix(in srgb, var(--brand) 30%, var(--border))' }}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <div>
+            <strong style={{ fontSize: 14.5 }}>⚡ شروع سریع با قالب آماده</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-2)', lineHeight: 1.9 }}>
+              یک قالب را انتخاب کنید؛ سازندهٔ گردش‌کار با مرحله‌های آماده باز می‌شود و فقط متن‌ها را به سلیقهٔ خودتان تغییر می‌دهید.
+            </p>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 }}>
+            {WF_TEMPLATES.map((t) => (
+              <Link
+                key={t.key}
+                to={`/dashboard/workflows/new?template=${t.key}`}
+                style={{ display: 'grid', gap: 5, border: '1px solid var(--border)', borderRadius: 12, padding: 13, background: 'var(--surface)', textDecoration: 'none', color: 'var(--text)', transition: 'border-color .15s ease' }}
+              >
+                <span aria-hidden="true" style={{ fontSize: 22 }}>{t.icon}</span>
+                <strong style={{ fontSize: 13 }}>{t.title}</strong>
+                <span style={{ fontSize: 11.5, color: 'var(--text-2)', lineHeight: 1.8 }}>{t.desc}</span>
+              </Link>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-2)', lineHeight: 1.9, background: 'var(--surface-2)', borderRadius: 11, padding: '10px 13px', border: '1px solid var(--border)' }}>
+            💡 گردش‌کار یعنی زنجیره‌ای از مرحله‌ها که خودکار اجرا می‌شود: «پیام» می‌فرستد، «توقف» می‌کند، می‌تواند از «هوش مصنوعی» جواب بسازد یا با «شرط» مسیر را عوض کند — همه با انتخاب‌های ساده، بدون کدنویسی.
+          </div>
+        </div>
+      </Card>
 
       {loading ? (
         <PageLoading />
@@ -97,7 +144,7 @@ export default function Workflows() {
         <EmptyState
           icon="🔀"
           title="هنوز گردش‌کاری نساخته‌اید"
-          description="گردش‌کار برای خوش‌آمدگویی، پاسخ خودکار، پیشنهاد محصول و هر سناریوی چندمرحله‌ای کاربرد دارد."
+          description="از قالب‌های آمادهٔ بالا شروع کنید یا از دکمهٔ زیر یک گردش‌کار خالی بسازید."
           action={<Link to="/dashboard/workflows/new" className="btn btn-primary" style={{ display: 'inline-flex' }}>ساخت اولین گردش‌کار</Link>}
         />
       ) : (

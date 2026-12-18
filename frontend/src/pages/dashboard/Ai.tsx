@@ -255,7 +255,7 @@ export default function Ai() {
       )}
 
       <Card pad="lg">
-        <details open={brandOpen} onToggle={(e) => setBrandOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <details data-tour="ai-brand-card" open={brandOpen} onToggle={(e) => setBrandOpen((e.currentTarget as HTMLDetailsElement).open)}>
           <summary style={{ cursor: 'pointer', fontSize: 14, fontWeight: 800 }}>
             🏷️ حافظهٔ برند {brandProfile && (brandProfile.businessSummary || brandProfile.toneNotes) ? <span className="badge badge-success" style={{ fontSize: 11, marginRight: 8 }}>فعال</span> : null}
           </summary>

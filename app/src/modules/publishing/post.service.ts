@@ -145,12 +145,32 @@ async function resolveActiveChannels(tenantId: string, channelIds: string[]): Pr
   return unique;
 }
 
+let mediaCoversColumnPromise: Promise<void> | null = null;
+/**
+ * فاز ۱۲: خودسازی ستون کاور ویدئو — اگر DDL سرور اجرا نشده باشد، اولین
+ * درج/به‌روزرسانی پست ستون media_covers_json را با ALTER idempotent می‌سازد.
+ * بدون این، درج پست با «Unknown column» شکست می‌خورد.
+ */
+async function ensurePostMediaCoversColumn(): Promise<void> {
+  if (!mediaCoversColumnPromise) {
+    mediaCoversColumnPromise = (async () => {
+      try {
+        await getDb().execute('ALTER TABLE posts ADD COLUMN IF NOT EXISTS media_covers_json JSON NULL');
+      } catch {
+        // ستون از قبل موجود است یا موتور دیتابیس IF NOT EXISTS را نمی‌شناسد؛ بی‌خطر.
+      }
+    })();
+  }
+  return mediaCoversColumnPromise;
+}
+
 async function resolvePostMediaIds(
   tenantId: string,
   requestedMediaIds: string[] | undefined,
   legacyMediaId: string | null | undefined,
   requestedCovers: Record<string, string> | null | undefined,
 ): Promise<{ mediaIds: string[]; mediaId: string | null; mediaCovers: Record<string, string> | null }> {
+  await ensurePostMediaCoversColumn();
   const requested = requestedMediaIds !== undefined
     ? requestedMediaIds
     : legacyMediaId ? [legacyMediaId] : [];

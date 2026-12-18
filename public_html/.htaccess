@@ -32,7 +32,7 @@
   # Admin routes are registered as a separate top-level React route group.
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule ^dashboard/admin(/(users|plans|payments|gateways|sms|email|channels|bots|broadcast|tickets|support-team|surveys|logs|settings(/(general|ai|gold|referral|security))?))?/?$ /index.html [L]
+  RewriteRule ^dashboard/admin(/(users|plans|payments|gateways|sms|email|channels|bots|broadcast|tickets|chat|support-team|surveys|logs|settings(/(general|ai|gold|referral|security))?))?/?$ /index.html [L]
 
   # Unknown non-file/non-directory routes must not silently return the homepage with HTTP 200.
   RewriteCond %{REQUEST_FILENAME} !-f

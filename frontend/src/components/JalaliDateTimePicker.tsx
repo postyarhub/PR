@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { faDateLong, faDigits, toLatinDigits, zonedPersianParts, zonedWallClockToDate } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* انتخابگر تاریخ/ساعت شمسی پُست‌یار — نسخهٔ ۳ (فاز ۱۱)                 */
-/* پنل به‌صورت «مودال مدرن» وسط صفحه باز می‌شود (فاز ۱۰: پنل absolute   */
+/* انتخابگر تاریخ/ساعت شمسی پُست‌یار — نسخهٔ ۴ (فاز ۱۲) — رفع باگ تبدیل شمسی→میلادی                 */
+/* پنل به‌صورت «مودال مدرن» وسط صفحه باز می‌شود (فاز ۱۲: رفع باگ نمایش تاریخ؛ فاز ۱۰: پنل absolute   */
 /* پایین صفحه کلیپ می‌شد). ساعت همیشه قابل تنظیم است: وقتی هنوز تاریخی  */
 /* انتخاب نشده، تغییر ساعت روی «ساعت پیش‌نویس» اعمال می‌شود و با انتخاب  */
 /* روز به‌صورت خودکار ثبت می‌شود.                                       */
@@ -94,6 +94,12 @@ export function JalaliDateTimePicker({
   const shownHour = parts?.hour ?? draftClock?.hour ?? 9;
   const shownMinute = parts?.minute ?? draftClock?.minute ?? 0;
 
+  /** فاز ۱۲: تبدیل تاریخ شمسی به میلادی — zonedWallClockToDate اجزای میلادی می‌گیرد. */
+  const toGregorianYmd = (y: number, m: number, d: number): { year: number; month: number; day: number } => {
+    const g = new DateObject({ year: y, month: m, day: d, calendar: persian, locale: persian_fa }).convert(gregorian);
+    return { year: Number(g.year), month: Number(g.month.number), day: Number(g.day) };
+  };
+
   const isPastDay = (c: Cell): boolean => {
     if (!restrictToFuture || !c.inMonth) return false;
     if (c.y !== today.year) return c.y < today.year;
@@ -108,7 +114,8 @@ export function JalaliDateTimePicker({
 
   const setClock = (hour: number, minute: number) => {
     if (parts) {
-      onChange(zonedWallClockToDate({ year: parts.year, month: parts.month, day: parts.day, hour, minute, second: 0 }));
+      const g = toGregorianYmd(parts.year, parts.month, parts.day);
+      onChange(zonedWallClockToDate({ year: g.year, month: g.month, day: g.day, hour, minute, second: 0 }));
     } else {
       setDraftClock({ hour, minute });
     }
@@ -118,7 +125,8 @@ export function JalaliDateTimePicker({
     if (disabled || !c.inMonth || isPastDay(c)) return;
     const hour = shownHour;
     const minute = shownMinute;
-    onChange(zonedWallClockToDate({ year: c.y, month: c.m, day: c.day, hour, minute, second: 0 }));
+    const g = toGregorianYmd(c.y, c.m, c.day);
+    onChange(zonedWallClockToDate({ year: g.year, month: g.month, day: g.day, hour, minute, second: 0 }));
     setDraftClock(null);
   };
 
@@ -138,7 +146,8 @@ export function JalaliDateTimePicker({
         onChange(asDate);
         return;
       }
-      onChange(zonedWallClockToDate({ year: parts.year, month: parts.month, day: parts.day, hour, minute, second: 0 }));
+      const g = toGregorianYmd(parts.year, parts.month, parts.day);
+      onChange(zonedWallClockToDate({ year: g.year, month: g.month, day: g.day, hour, minute, second: 0 }));
     } else {
       setDraftClock({ hour: (hour + 24) % 24, minute });
     }
@@ -182,14 +191,16 @@ export function JalaliDateTimePicker({
         base = { year: Number(tomorrow.year), month: Number(tomorrow.month.number), day: Number(tomorrow.day), hour, minute };
       }
     }
-    onChange(zonedWallClockToDate({ year: base.year, month: base.month, day: base.day, hour, minute, second: 0 }));
+    const bg = toGregorianYmd(base.year, base.month, base.day);
+    onChange(zonedWallClockToDate({ year: bg.year, month: bg.month, day: bg.day, hour, minute, second: 0 }));
   };
 
   const soonChip = () => {
     const d = new Date(Date.now() + 10 * 60_000);
     const p = zonedPersianParts(d);
     if (!p) return;
-    onChange(zonedWallClockToDate({ year: p.year, month: p.month, day: p.day, hour: p.hour, minute: p.minute, second: 0 }));
+    const pg = toGregorianYmd(p.year, p.month, p.day);
+    onChange(zonedWallClockToDate({ year: pg.year, month: pg.month, day: pg.day, hour: p.hour, minute: p.minute, second: 0 }));
     setDraftClock(null);
   };
 

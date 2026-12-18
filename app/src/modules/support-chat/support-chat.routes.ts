@@ -11,9 +11,9 @@ import { buildBrandContext } from '../ai/brand-profile.service.js';
 import { createLogger } from '../../core/logger.js';
 
 /* ------------------------------------------------------------------ */
-/* چت آنلاین پشتیبانی سایت — نسخهٔ ۳ (فاز ۱۱)                          */
+/* چت آنلاین پشتیبانی سایت — نسخهٔ ۴ (فاز ۱۲)                          */
 /*  + شخصی‌سازی کامل ظاهر (رنگ/سبک دکمه/جای دکمه/فونت/حباب/لوگو/عنوان)  */
-/*  + پاسخ‌گویی هوشمند v3: task:'chat' صریح (اصلاح پاسخ هشتگی فاز ۱۰)،   */
+/*  + پاسخ‌گویی هوشمند v4: fallback خودکار به موتور بومی در خطای سرویس‌دهنده + لحن قابل تنظیم (اصلاح پاسخ هشتگی فاز ۱۰)،   */
 /*    تزریق حافظهٔ برند کاربرِ لاگین‌شده، توانایی ساخت محتوا و لحن       */
 /*    کاملاً دوستانه                                                    */
 /*  + خودسازی اسکیما هنگام بوت (فاز ۱۰ حفظ شده)                         */
@@ -30,12 +30,22 @@ interface ChatAppearance {
   logoUrl: string;
   headerTitle: string;
   showPulse: boolean;
+  headerStyle: 'gradient' | 'solid';
+  visitorBubbleColor: string;
+  launcherSize: 'sm' | 'md' | 'lg';
+  tooltipText: string;
+  showTimestamps: boolean;
 }
+
+type ChatTone = 'friendly' | 'formal' | 'brief';
 
 interface SupportChatSettingsDoc {
   online: boolean;
   aiEnabled: boolean;
   welcome: string;
+  aiTone: ChatTone;
+  offlineMessage: string;
+  suggestions: string[];
   appearance: ChatAppearance;
 }
 
@@ -48,12 +58,20 @@ const DEFAULT_APPEARANCE: ChatAppearance = {
   logoUrl: '/images/logo.webp',
   headerTitle: 'پشتیبانی پُست‌یار',
   showPulse: true,
+  headerStyle: 'gradient',
+  visitorBubbleColor: '',
+  launcherSize: 'md',
+  tooltipText: '💬 گفتگو با پشتیبانی',
+  showTimestamps: true,
 };
 
 const DEFAULT_CHAT_SETTINGS: SupportChatSettingsDoc = {
   online: false,
   aiEnabled: true,
   welcome: 'سلام! 👋 خوش آمدید. هر سوالی دربارهٔ پُست‌یار دارید بپرسید؛ در خدمت شما هستم.',
+  aiTone: 'friendly',
+  offlineMessage: 'پشتیبان‌ها الان نیستند، اما پیام شما ثبت می‌شود و دستیار هوشمند هم در خدمتتان است.',
+  suggestions: ['چطور کانالم را وصل کنم؟', 'تعرفه‌ها چطور است؟', 'یک کپشن برای محصولم بنویس'],
   appearance: DEFAULT_APPEARANCE,
 };
 
@@ -72,10 +90,15 @@ function sanitizeAppearance(raw: unknown): ChatAppearance {
     logoUrl: cleanUrl,
     headerTitle: typeof a.headerTitle === 'string' && a.headerTitle.trim() ? a.headerTitle.trim().slice(0, 40) : DEFAULT_APPEARANCE.headerTitle,
     showPulse: a.showPulse !== false,
+    headerStyle: a.headerStyle === 'solid' ? 'solid' : 'gradient',
+    visitorBubbleColor: typeof a.visitorBubbleColor === 'string' && HEX_RE.test(a.visitorBubbleColor.trim()) ? a.visitorBubbleColor.trim() : '',
+    launcherSize: a.launcherSize === 'sm' || a.launcherSize === 'lg' ? a.launcherSize : 'md',
+    tooltipText: typeof a.tooltipText === 'string' && a.tooltipText.trim() ? a.tooltipText.trim().slice(0, 40) : DEFAULT_APPEARANCE.tooltipText,
+    showTimestamps: a.showTimestamps !== false,
   };
 }
 
-const CHAT_SYSTEM_PROMPT = `تو «پشتیبان پُست‌یار» هستی؛ دستیار پشتیبانی سایت postyarhub.ir با لحن کاملاً دوستانه، گرم و صمیمی.
+const CHAT_PROMPT_BASE = `تو «پشتیبان پُست‌یار» هستی؛ دستیار پشتیبانی سایت postyarhub.ir با لحن کاملاً دوستانه، گرم و صمیمی.
 لحن: مثل یک همکار باتجربه که «شما» خطاب می‌کند؛ شروع و پایان پاسخ گرم باشد، از ایموجی‌های اندک و مرتبط استفاده کن و هیچ‌وقت خشک و رسمی جواب نده.
 دو توانایی اصلی تو:
 ۱) پاسخ دقیق پشتیبانی: فقط از حقایق مستند زیر استفاده کن؛ هر جا مطمئن نیستی صادقانه بگو و به تیکت ارجاع بده — هیچ ادعای غلطی نکن.
@@ -98,6 +121,16 @@ const CHAT_SYSTEM_PROMPT = `تو «پشتیبان پُست‌یار» هستی؛
 - چت پشتیبانی سایت (همین ویجت): وقتی پشتیبان آنلاین نباشد همین دستیار هوشمند پاسخ می‌دهد و پیام‌ها برای پیگیری انسانی ذخیره می‌شوند.
 - برای مسائل حساس حساب (پرداخت، دسترسی، اشتراک) تیکت ثبت کنید تا پیگیری رسمی شود.`;
 
+/** فاز ۱۲: پرامپت نهایی بر اساس لحن انتخابی ادمین. */
+function buildChatSystemPrompt(tone: ChatTone): string {
+  const toneLine = tone === 'formal'
+    ? 'لحن نهایی این پاسخ: رسمی، مودبانه و حرفه‌ای؛ اما گرم و خشک‌گویی نباشد.'
+    : tone === 'brief'
+      ? 'لحن نهایی این پاسخ: بسیار کوتاه و کاربردی؛ حداکثر دو جملهٔ مفید، بدون مقدمه‌چینی.'
+      : 'لحن نهایی این پاسخ: دوستانه و صمیمی مثل یک همکار باتجربه که «شما» خطاب می‌کند.';
+  return `${CHAT_PROMPT_BASE}\n\n${toneLine}`;
+}
+
 function sendError(reply: FastifyReply, statusCode: number, code: string, message: string) {
   return reply.code(statusCode).send({ success: false, error: { code, message } });
 }
@@ -118,6 +151,9 @@ const chatSettingsSchema = z.object({
   online: z.boolean().optional(),
   aiEnabled: z.boolean().optional(),
   welcome: z.string().trim().min(1).max(300).optional(),
+  aiTone: z.enum(['friendly', 'formal', 'brief']).optional(),
+  offlineMessage: z.string().trim().max(300).optional(),
+  suggestions: z.array(z.string().trim().min(1).max(80)).max(4).optional(),
   appearance: z.unknown().optional(),
 });
 
@@ -130,6 +166,9 @@ function validContact(v: string): boolean {
 async function readChatSettings(): Promise<SupportChatSettingsDoc> {
   const rows = await getDb().select().from(systemSettings).where(eq(systemSettings.settingKey, 'support_chat')).limit(1);
   const doc = rows[0]?.valueJson as Partial<SupportChatSettingsDoc> | undefined;
+  const suggestions = Array.isArray(doc?.suggestions)
+    ? (doc?.suggestions as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 4)
+    : DEFAULT_CHAT_SETTINGS.suggestions;
   return {
     online: doc?.online === true,
     aiEnabled: doc?.aiEnabled !== false,
@@ -137,6 +176,12 @@ async function readChatSettings(): Promise<SupportChatSettingsDoc> {
       typeof doc?.welcome === 'string' && doc.welcome.trim()
         ? doc.welcome
         : DEFAULT_CHAT_SETTINGS.welcome,
+    aiTone: doc?.aiTone === 'formal' || doc?.aiTone === 'brief' ? doc.aiTone : 'friendly',
+    offlineMessage:
+      typeof doc?.offlineMessage === 'string' && doc.offlineMessage.trim()
+        ? doc.offlineMessage.trim().slice(0, 300)
+        : DEFAULT_CHAT_SETTINGS.offlineMessage,
+    suggestions,
     appearance: sanitizeAppearance(doc?.appearance),
   };
 }
@@ -206,24 +251,36 @@ async function aiFriendReply(
   history: Array<{ role: string; text: string }>,
   question: string,
   brandContext: string,
+  tone: ChatTone = 'friendly',
 ): Promise<string> {
+  const transcript = history
+    .map((m) => `${m.role === 'VISITOR' ? 'بازدیدکننده' : 'پشتیبان'}: ${m.text}`)
+    .join('\n');
+  const user = [
+    transcript ? `گفتگوی تا این لحظه:\n${transcript}` : '',
+    brandContext ? `${brandContext}` : '',
+    `پیام تازهٔ بازدیدکننده: ${question}`,
+  ].filter(Boolean).join('\n\n');
+  const system = buildChatSystemPrompt(tone);
+  // ۱) سرویس‌دهندهٔ واقعی — با fallback خودکار به موتور بومی (فاز ۱۲).
   try {
     const ai = await getAiSettings();
     const provider = ai.defaultProvider || 'local';
     const override = await resolveAiRuntimeOverride(provider);
-    const transcript = history
-      .map((m) => `${m.role === 'VISITOR' ? 'بازدیدکننده' : 'پشتیبان'}: ${m.text}`)
-      .join('\n');
-    const user = [
-      transcript ? `گفتگوی تا این لحظه:\n${transcript}` : '',
-      brandContext ? `${brandContext}` : '',
-      `پیام تازهٔ بازدیدکننده: ${question}`,
-    ].filter(Boolean).join('\n\n');
-    const result = await aiComplete(provider, { system: CHAT_SYSTEM_PROMPT, user, task: 'chat', timeoutMs: 30_000, maxTokens: 900 }, override);
+    const result = await aiComplete(provider, { system, user, task: 'chat', timeoutMs: 30_000, maxTokens: 900 }, override);
     const text = result.text?.trim();
     if (text) return text;
-  } catch {
-    // بی‌صدا به پاسخ امن می‌رویم — چت هرگز نباید خطا به کاربر نشان دهد.
+    log.warn({ provider, empty: true }, 'chat_ai_provider_empty');
+  } catch (err) {
+    log.warn({ errName: err instanceof Error ? err.name : 'Error' }, 'chat_ai_provider_failed');
+  }
+  // ۲) موتور بومی با پایگاه دانش مستند — پاسخ دوستانه همیشه در دسترس است.
+  try {
+    const local = await aiComplete('local', { system, user, task: 'chat', maxTokens: 900 });
+    const text = local.text?.trim();
+    if (text) return text;
+  } catch (err) {
+    log.warn({ errName: err instanceof Error ? err.name : 'Error' }, 'chat_ai_local_failed');
   }
   return 'پیام شما ثبت شد! 🙏 همکاران ما در اولین فرصت پاسخ می‌دهند؛ برای پیگیری سریع‌تر می‌توانید از بخش «پشتیبانی و تیکت‌ها» داخل داشبورد هم استفاده کنید.';
 }
@@ -322,7 +379,7 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
           brandContext = '';
         }
       }
-      const replyText = await aiFriendReply(history, text, brandContext);
+      const replyText = await aiFriendReply(history, text, brandContext, settings.aiTone);
       const aiId = ulid();
       await getDb().insert(supportChatMessages).values({ id: aiId, sessionId, role: 'AI', text: replyText });
       await getDb().update(supportChatSessions).set({ lastMessageAt: new Date() }).where(eq(supportChatSessions.id, sessionId));
@@ -344,6 +401,9 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     if (parsed.data.online !== undefined) patch.online = parsed.data.online;
     if (parsed.data.aiEnabled !== undefined) patch.aiEnabled = parsed.data.aiEnabled;
     if (parsed.data.welcome !== undefined) patch.welcome = parsed.data.welcome;
+    if (parsed.data.aiTone !== undefined) patch.aiTone = parsed.data.aiTone;
+    if (parsed.data.offlineMessage !== undefined) patch.offlineMessage = parsed.data.offlineMessage;
+    if (parsed.data.suggestions !== undefined) patch.suggestions = parsed.data.suggestions;
     if (parsed.data.appearance !== undefined) patch.appearance = sanitizeAppearance(parsed.data.appearance);
     return { success: true, data: await writeChatSettings(patch) };
   });

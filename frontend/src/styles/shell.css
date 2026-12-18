@@ -927,3 +927,63 @@
 .py-cover-slot__thumb { width: 88px; height: 64px; border-radius: 10px; object-fit: cover; border: 1px solid var(--border); }
 .py-cover-slot__empty { width: 88px; height: 64px; border-radius: 10px; border: 1px dashed var(--border); display: grid; place-items: center; color: var(--text-3); font-size: 10.5px; }
 
+/* faz12 — انتشار پست v4: تک‌ستونه + پیش‌نمایش drawer (بدون همپوشانی) */
+.py-post-new-v4 .py-post-new-columns { grid-template-columns: 1fr; }
+.py-post-new-v4 .py-post-new-preview { display: none; }
+.py-post-new-v4.py-preview-open .py-post-new-preview {
+  display: block;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 0;
+  width: min(430px, 94vw);
+  z-index: 90;
+  background: var(--surface);
+  box-shadow: 0 0 60px rgba(9,16,38,0.35);
+  overflow-y: auto;
+  padding: 12px;
+  animation: pt-cal-pop .2s ease;
+}
+.py-post-new-v4.py-preview-open::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background: rgba(9,16,38,0.45);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.py-preview-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.py-postbar__chip--action {
+  color: var(--brand);
+  border: 1px dashed color-mix(in srgb, var(--brand) 45%, transparent);
+  background: var(--brand-soft);
+  cursor: pointer;
+  font-family: inherit;
+}
+.wf-help-line {
+  font-size: 11.5px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 7px 11px;
+  line-height: 1.9;
+}
+
+/* faz12 — سبک‌های گردش‌کار/ربات (تکمیلی؛ سازگار با تم فعلی) */
+.wf-template-link:hover { border-color: var(--brand) !important; }
+

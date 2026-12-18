@@ -3,7 +3,7 @@ import { useAuth } from '../lib/auth';
 import { faDigits } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* ویجت «چت آنلاین پشتیبانی سایت» — نسخهٔ ۳ (فاز ۱۱)                    */
+/* ویجت «چت آنلاین پشتیبانی سایت» — نسخهٔ ۴ (فاز ۱۲)                    */
 /*  الهام از ویجت‌های مدرن (mu.chat و مشابه‌ها):                        */
 /*  - کاملاً قابل شخصی‌سازی از پنل مدیریت: رنگ اصلی، سبک دکمه، جای دکمه،  */
 /*    فونت، سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض                     */
@@ -39,6 +39,12 @@ export interface ChatAppearance {
   logoUrl?: string | null;
   headerTitle?: string | null;
   showPulse?: boolean;
+  /** faz12: تنظیمات عمیق — سبک هدر، رنگ حباب بازدیدکننده، اندازهٔ دکمه، tooltip و ساعت. */
+  headerStyle?: 'gradient' | 'solid';
+  visitorBubbleColor?: string | null;
+  launcherSize?: 'sm' | 'md' | 'lg';
+  tooltipText?: string | null;
+  showTimestamps?: boolean;
 }
 
 interface ChatStatus {
@@ -48,6 +54,9 @@ interface ChatStatus {
   authenticated?: boolean;
   displayName?: string | null;
   appearance?: ChatAppearance | null;
+  /** faz12: تنظیمات عمیق پشتیبانی. */
+  offlineMessage?: string | null;
+  suggestions?: string[] | null;
 }
 
 interface Who {
@@ -154,6 +163,18 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
   const side = ap?.buttonPosition ?? 'right';
   const panelFont = FONT_STACKS[ap?.fontFamily ?? 'inherit'];
   const bubbleRadius = BUBBLE_RADIUS[ap?.bubbleStyle ?? 'bubble'];
+  // faz12: تنظیمات عمیق با مقادیر پیش‌فرض امن.
+  const headerGradient = (ap?.headerStyle ?? 'gradient') === 'gradient';
+  const visitorBubbleColor = (ap?.visitorBubbleColor ?? '').trim();
+  const hasVisitorBubble = /^#[0-9a-fA-F]{6}$/.test(visitorBubbleColor);
+  const launcherSize = ap?.launcherSize ?? 'md';
+  const fabSize = launcherSize === 'sm' ? 48 : launcherSize === 'lg' ? 66 : 58;
+  const fabIcon = Math.round(fabSize * 0.58);
+  const tooltipText = (ap?.tooltipText ?? '').trim() || '💬 گفتگو با پشتیبانی';
+  const showTimestamps = ap?.showTimestamps !== false;
+  const customSuggestions = Array.isArray(status?.suggestions) ? status!.suggestions.filter((x) => typeof x === 'string' && x.trim()).slice(0, 4) : [];
+  const suggestionList = customSuggestions.length > 0 ? customSuggestions : SUGGESTIONS;
+  const offlineMessage = (status?.offlineMessage ?? '').trim();
   const logoUrl = (ap?.logoUrl ?? '').trim() || DEFAULT_CHAT_LOGO;
   const headerTitle = (ap?.headerTitle ?? '').trim() || 'پشتیبانی پُست‌یار';
   const showPulse = ap?.showPulse !== false;
@@ -317,16 +338,18 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         style={{
           borderRadius: bubbleRadius.visitor, padding: '9px 13px', fontSize: 12.5, lineHeight: 1.9,
           whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-          background: m.role === 'VISITOR' ? brand : 'var(--surface-2)',
+          background: m.role === 'VISITOR' ? (hasVisitorBubble ? visitorBubbleColor : brand) : 'var(--surface-2)',
           color: m.role === 'VISITOR' ? '#fff' : 'var(--text)',
         }}
       >
         {m.text}
       </div>
-      <span style={{ fontSize: 9.5, color: 'var(--text-3)', paddingInline: 4 }}>
-        {m.role === 'AGENT' && m.agentName ? `پشتیبان ${m.agentName} · ` : m.role === 'AI' ? 'دستیار هوشمند · ' : ''}
-        {faClock(m.createdAt)}
-      </span>
+      {showTimestamps && (
+        <span style={{ fontSize: 9.5, color: 'var(--text-3)', paddingInline: 4 }}>
+          {m.role === 'AGENT' && m.agentName ? `پشتیبان ${m.agentName} · ` : m.role === 'AI' ? 'دستیار هوشمند · ' : ''}
+          {faClock(m.createdAt)}
+        </span>
+      )}
     </div>
   );
 
@@ -350,7 +373,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         aria-label={open ? 'بستن گفتگوی پشتیبانی' : 'گفتگوی آنلاین پشتیبانی'}
         onClick={() => setOpen((v) => !v)}
         style={{
-          position: 'fixed', bottom: lifted ? 86 : 18, zIndex: 44, width: 58, height: 58,
+          position: 'fixed', bottom: lifted ? 86 : 18, zIndex: 44, width: fabSize, height: fabSize,
           borderRadius: 999, border: fabBorder, background: fabBg,
           color: fabColor, cursor: 'pointer', boxShadow: '0 12px 30px rgba(9,16,38,0.30)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'visible',
@@ -370,7 +393,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
             alt=""
             aria-hidden="true"
             style={{
-              width: 34, height: 34, borderRadius: 999, objectFit: 'cover',
+              width: fabIcon, height: fabIcon, borderRadius: 999, objectFit: 'cover',
               background: buttonStyle === 'outline' ? 'transparent' : 'rgba(255,255,255,0.92)',
               padding: buttonStyle === 'outline' ? 0 : 4,
             }}
@@ -389,7 +412,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
               boxShadow: '0 8px 22px rgba(9,16,38,0.22)',
             } as CSSProperties}
           >
-            💬 گفتگو با پشتیبانی
+            {tooltipText}
           </span>
         )}
         {!open && unread > 0 && (
@@ -425,7 +448,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
           <div
             style={{
               padding: '13px 16px', display: 'flex', alignItems: 'center', gap: 11,
-              background: `linear-gradient(135deg, ${brand} 0%, ${brandDeep} 100%)`, color: '#fff',
+              background: headerGradient ? `linear-gradient(135deg, ${brand} 0%, ${brandDeep} 100%)` : brand, color: '#fff',
             }}
           >
             <span
@@ -514,6 +537,11 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
                     {welcome}
                   </div>
                 )}
+                {loaded && msgs.length === 0 && !online && offlineMessage && (
+                  <div style={{ alignSelf: 'flex-start', maxWidth: '88%', background: 'color-mix(in srgb, #f59e0b 12%, var(--surface))', border: '1px dashed color-mix(in srgb, #f59e0b 45%, transparent)', color: 'var(--text)', borderRadius: bubbleRadius.other, padding: '9px 13px', fontSize: 12, lineHeight: 1.9 }}>
+                    🕒 {offlineMessage}
+                  </div>
+                )}
                 {msgs.map((m) => chatBubble(m, m.id))}
                 {busy && (
                   <div style={{ alignSelf: 'flex-start', background: 'var(--surface-2)', borderRadius: bubbleRadius.other, padding: '10px 14px', display: 'flex', gap: 5, alignItems: 'center' }} aria-label="دستیار در حال نوشتن پاسخ">
@@ -531,7 +559,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
                 )}
                 {loaded && msgs.length === 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                    {SUGGESTIONS.map((s) => (
+                    {suggestionList.map((s) => (
                       <button
                         key={s}
                         type="button"

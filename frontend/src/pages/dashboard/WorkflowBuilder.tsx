@@ -118,6 +118,23 @@ function toDefinitionSteps(steps: StepUi[]): Array<Record<string, unknown>> {
   });
 }
 
+/** فاز ۱۲: قالب‌های آمادهٔ گردش‌کار — سازنده با مراحل پرشده باز می‌شود. */
+const WF_TEMPLATE_PRESETS: Array<{ key: string; name: string; steps: Array<Record<string, unknown>> }> = [
+  { key: 'welcome', name: 'خوش‌آمدگویی به کاربر تازه', steps: [{ type: 'MESSAGE', text: 'سلام! 👋 به کانال ما خوش آمدید.\nاینجا هر روز محتوای جدید و اطلاع‌رسانی‌های مهم منتشر می‌شود؛ با ما همراه باشید! 🌟' }] },
+  { key: 'shop-intro', name: 'معرفی فروشگاه', steps: [{ type: 'MESSAGE', text: '🛍 فروشگاه ما آمادهٔ سفارش‌گیری شماست!\nبهترین محصولات را با قیمت مناسب ببینید و همین‌جا سفارش دهید.' }, { type: 'BUTTONS', text: 'برای مشاهده محصولات، دکمهٔ زیر را بزنید:', buttons: [{ label: 'مشاهده فروشگاه', url: 'https://example.com/shop' }] }] },
+  { key: 'keyword-reply', name: 'پاسخ به کلیدواژه', steps: [{ type: 'CONDITION', variable: 'lastMessage', operator: 'CONTAINS', value: 'قیمت', then: [{ type: 'MESSAGE', text: 'برای اطلاع از قیمت‌ها همین‌جا بنویسید «مشاوره» تا کارشناسان ما راهنمایی‌تان کنند. 😊' }], else: [{ type: 'MESSAGE', text: 'پیام شما دریافت شد! 🙏 همکاران ما به‌زودی پاسخ می‌دهند.' }] }] },
+  { key: 'ai-support', name: 'پشتیبان هوشمند', steps: [{ type: 'AI', prompt: 'به‌عنوان پشتیبان فروشگاه، به سؤال کاربر با لحن دوستانه و کوتاه جواب بده؛ اگر اطلاعات کافی نداری، راهنمایی کن که با تیم پشتیبانی در ارتباط باشد.' }] },
+];
+
+/** فاز ۱۲: توضیح سادهٔ هر نوع مرحله — به زبان کاربر عادی. */
+const WF_STEP_HELP_FA: Record<StepType, string> = {
+  MESSAGE: 'این مرحله یک پیام ساده به کاربر می‌فرستد — مثل خبر، محتوا یا اطلاع‌رسانی.',
+  BUTTONS: 'پیامی با دکمه می‌فرستد؛ کاربر با زدن دکمه به لینک می‌رود یا گزینه‌ای را انتخاب می‌کند.',
+  AI: 'سؤال کاربر با هوش مصنوعی و طبق دستوری که می‌نویسید جواب داده می‌شود.',
+  WAIT: 'به‌اندازهٔ چند ثانیه مکث می‌کند تا پیام‌ها طبیعی‌تر ارسال شوند (۱ تا ۶۰ ثانیه).',
+  CONDITION: 'اگر پیام کاربر شرط شما را داشته باشد مسیر «آنگاه» اجرا می‌شود، وگرنه مسیر «در غیر این صورت».',
+};
+
 function StepCard({ step, level, onChange, onRemove, totalUsed }: {
   step: StepUi;
   level: number;
@@ -172,6 +189,8 @@ function StepCard({ step, level, onChange, onRemove, totalUsed }: {
         <div style={{ flex: 1 }} />
         <Button size="sm" variant="danger" onClick={onRemove} aria-label="حذف مرحله">حذف مرحله</Button>
       </div>
+
+      <div className="wf-help-line">💡 {WF_STEP_HELP_FA[step.type]}</div>
 
       {(step.type === 'MESSAGE' || step.type === 'BUTTONS') && (
         <Field label="متن پیام" required>
@@ -289,6 +308,18 @@ export default function WorkflowBuilder() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editId]);
+
+  // فاز ۱۲: قالب آماده — از صفحهٔ گردش‌کارها با ?template= باز می‌شود.
+  const tpl = searchParams.get('template');
+  useEffect(() => {
+    if (!tpl) return;
+    const preset = WF_TEMPLATE_PRESETS.find((t) => t.key === tpl);
+    if (!preset) return;
+    setNameFa(preset.name);
+    setSteps(parseSteps(preset.steps));
+    toast.success('قالب آماده بارگذاری شد؛ متن‌ها را به دلخواه تغییر دهید.');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tpl]);
 
   const activeBots = useMemo(() => bots.filter((b) => b.status === 'ACTIVE'), [bots]);
   const used = countSteps(steps);

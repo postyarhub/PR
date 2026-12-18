@@ -137,7 +137,7 @@ const TOURS: TourEntry[] = [
       steps: [
         { selector: '.ai-workspace-grid', title: 'میز کار هوش مصنوعی', body: 'سمت راست ورودی و ابزارها، سمت چپ نتیجه است. کارت نتیجه دکمهٔ کپی مستقیم متن را هم دارد.' },
         { selector: '[data-tour="ai-generate"]', title: 'تولید محتوا', body: 'کار دلخواه را انتخاب کنید — کپشن، بازنویسی و بهبود لحن، استخراج هشتگ یا خلاصه‌سازی — و با این دکمه نتیجه را بگیرید. از فاز ۱۰ موتور نویسندگی حرفه‌ای‌تر شده و «نوع فعالیت» حافظهٔ برند را هم می‌شناسد.' },
-        { selector: '[data-tour="ai-brand"]', title: 'حافظهٔ برند', body: 'نوع فعالیت، سبک نوشتار و ویژگی‌های کسب‌وکار خود را یک‌بار ذخیره کنید تا همهٔ تولیدهای هوش مصنوعی دقیقاً متناسب با حوزهٔ کاری شما ساخته شود.' },
+        { selector: '[data-tour="ai-brand-card"]', title: 'حافظهٔ برند', body: 'کارت «حافظهٔ برند» را باز کنید و نوع فعالیت، معرفی کسب‌وکار، مخاطب هدف، لحن پایه و واژگان اختصاصی‌تان را ذخیره کنید؛ از این پس همهٔ تولیدهای هوش مصنوعی دقیقاً متناسب با حوزهٔ کاری شما ساخته می‌شود (کارت با رسیدن تور خودکار باز می‌شود).' },
       ],
     },
   },
@@ -331,6 +331,13 @@ function visibleSteps(tour: PageTour): TourStep[] {
   for (const s of tour.steps) {
     const el = document.querySelector(s.selector);
     if (!el) continue;
+    // فاز ۱۲: اگر هدف داخل یک <details> بسته است، خودکار باز شود تا
+    // اسپات‌لایت هرگز روی فضای خالی نیفتد (رفع گام «حافظهٔ برند»).
+    let anc: HTMLElement | null = el instanceof HTMLElement ? el.parentElement : null;
+    while (anc) {
+      if (anc.tagName === 'DETAILS' && !(anc as HTMLDetailsElement).open) (anc as HTMLDetailsElement).open = true;
+      anc = anc.parentElement;
+    }
     const r = el.getBoundingClientRect();
     if (r.width < 4 && r.height < 4) continue;
     out.push(s);

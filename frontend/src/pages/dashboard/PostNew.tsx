@@ -210,6 +210,7 @@ export default function PostNew() {
 
   const [mediaItems, setMediaItems] = useState<MediaDto[]>([]);
   const [videoCover, setVideoCover] = useState<{ id: string; url: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
 
@@ -842,7 +843,7 @@ export default function PostNew() {
   }
 
   return (
-    <div className="py-post-new-layout py-post-new-v2 py-post-new-v3">
+    <div className={`py-post-new-layout py-post-new-v2 py-post-new-v4${previewOpen ? ' py-preview-open' : ''}`}>
       <div className="py-post-new-heading">
         <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
           <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>{editMode ? 'ویرایش زمان‌بندی' : 'ساخت پست جدید'}</h1>
@@ -1132,6 +1133,7 @@ export default function PostNew() {
                 شبیه‌سازی دقیق نمایش پیام در پیام‌رسان‌ها به همراه رسانه و دکمه‌های شیشه‌ای
               </p>
             </div>
+            <button type="button" className="py-preview-close" onClick={() => setPreviewOpen(false)} aria-label="بستن پیش‌نمایش زنده">✕</button>
             <div style={{ display: 'flex', gap: 4, background: 'var(--surface-2)', padding: 3, borderRadius: 10 }}>
               <button
                 type="button"
@@ -1506,6 +1508,7 @@ export default function PostNew() {
             <span className="py-postbar__chip">{faNumber(selectedChannels.length)} کانال مقصد</span>
             <span className="py-postbar__chip">{mediaItems.length > 0 ? (mediaItems.some((m) => m.mime === 'video/mp4') ? 'ویدئو پیوست' : `${faNumber(mediaItems.length)} تصویر`) : 'بدون رسانه'}</span>
             <span className="py-postbar__chip">{scheduledAt ? `زمان‌بندی: ${faDateTime(scheduledAt)}` : 'انتشار فوری'}</span>
+            <button type="button" className="py-postbar__chip py-postbar__chip--action" onClick={() => setPreviewOpen(true)}>👁 پیش‌نمایش زنده</button>
           </div>
           <div className="py-postbar__actions">
             {!editMode && <Button data-tour="post-publish" onClick={() => void publishNow()} loading={publishing}>🚀 انتشار فوری</Button>}
