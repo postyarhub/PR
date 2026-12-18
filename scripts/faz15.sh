@@ -30,7 +30,7 @@
 # خط لوله: بکاپ → sandbox → گیت دوگانه → اعمال واقعی → htaccess canonical (node) →
 #          build + restart + deploy → verify → sync. اجرای مکرر بی‌خطر است.
 # ============================================================================
-FAZ15_VERSION="v15.0-adminchat404-rootfix-subs360-autonotify-chatv6"
+FAZ15_VERSION="v15.1-adminchat404-rootfix-subs360-autonotify-chatv6-strict-integrity"
 set -u
 export PATH=/opt/cpanel/ea-nodejs22/bin:$PATH
 
@@ -1111,7 +1111,6 @@ export default function AdminChat() {
     </div>
   );
 }
-
 AC6EOF
 echo "asset adminchat v6 written"
 
@@ -1381,7 +1380,6 @@ export default function AdminSubscriptions() {
     </div>
   );
 }
-
 ASUBEOF
 echo "asset admin subscriptions written"
 
@@ -1602,7 +1600,6 @@ export default function AdminNotifyRules() {
     </Card>
   );
 }
-
 ANRULEOF
 echo "asset notify rules written"
 
@@ -2206,7 +2203,7 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
         messagesTotal: messagesTotal?.value ?? 0,
         aiMessages: aiMessages?.value ?? 0,
         agentMessages: agentMessages?.value ?? 0,
-        last7Days: rows.map((r) => ({ day: String(r.day), messages: r.value })),
+        last7Days: rows.map((r) => ({ day: String(r.day), messages: r.messages })),
       },
     };
   });
@@ -2225,9 +2222,9 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     if (parsed.data.aiProvider !== undefined) patch.aiProvider = parsed.data.aiProvider;
     if (parsed.data.aiModel !== undefined) patch.aiModel = parsed.data.aiModel;
     if (parsed.data.kbEntries !== undefined) patch.kbEntries = parsed.data.kbEntries;
-    if (parsed.data.workingHours !== undefined) patch.workingHours = parsed.data.workingHours;
-    if (parsed.data.proactive !== undefined) patch.proactive = parsed.data.proactive;
-    if (parsed.data.cannedResponses !== undefined) patch.cannedResponses = parsed.data.cannedResponses;
+    if (parsed.data.workingHours !== undefined) patch.workingHours = parsed.data.workingHours as ChatWorkingHours;
+    if (parsed.data.proactive !== undefined) patch.proactive = parsed.data.proactive as ChatProactive;
+    if (parsed.data.cannedResponses !== undefined) patch.cannedResponses = parsed.data.cannedResponses as ChatCannedResponse[];
     return { success: true, data: await writeChatSettings(patch) };
   });
 
@@ -2305,7 +2302,6 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
   });
 }
 
-
 BEC6EOF
 echo "asset backend chat v6 written"
 
@@ -2325,7 +2321,6 @@ export async function registerSystemRoutes(app: FastifyInstance): Promise<void> 
     return { success: true, data: { videoMaxMb: media.videoMaxMb } };
   });
 }
-
 SYSREF
 echo "asset system routes written"
 
@@ -2460,9 +2455,37 @@ export async function runRenewalRemindersTick(now = new Date()): Promise<Renewal
   }
   return { rules, notices };
 }
-
 RENEWF
 echo "asset renewal reminders written"
+
+# ---------- 2b) self-check یکپارچگی assetها — نسخهٔ کهنه/ناقص هرگز به گیت نمی‌رسد ----------
+INTEG_FAIL=0
+integ() { # integ <file> <marker> <label>
+  if grep -qF -- "$2" "$1" 2>/dev/null; then echo "INTEG OK  $3"; else echo "FATAL: asset ناقص/کهنه — نشان «$2» در $1 نیست ($3)"; INTEG_FAIL=1; fi
+}
+integ "$ASSETS/support-chat.routes.ts"        'r.messages'                    'چت v6: آمار drizzle (r.messages)'
+integ "$ASSETS/support-chat.routes.ts"        'as ChatWorkingHours'           'چت v6: cast ساعات کاری'
+integ "$ASSETS/support-chat.routes.ts"        'as ChatCannedResponse[]'       'چت v6: cast پاسخ آماده'
+integ "$ASSETS/support-chat.routes.ts"        'effectiveOnlineOf'             'چت v6: وضعیت آنلاین خودکار'
+integ "$ASSETS/support-chat.routes.ts"        'support-chat/stats'            'چت v6: گزارش چت'
+integ "$ASSETS/support-chat.routes.ts"        'agentId'                       'چت v6: پاسخ به‌عنوان پشتیبان'
+integ "$ASSETS/system.routes.ts"              'videoMaxMb'                    'system routes: سقف ویدئو'
+integ "$ASSETS/renewal-reminders.service.ts"  'runRenewalRemindersTick'       'اعلان خودکار: تیک زمان‌بند'
+integ "$ASSETS/renewal-reminders.service.ts"  'notificationOutbound'          'اعلان خودکار: خروجی یکتا'
+integ "$ASSETS/renewal-reminders.service.ts"  'daysBefore'                    'اعلان خودکار: روزهای مانده'
+integ "$ASSETS/AdminChat.tsx"                 'ChatStats'                     'کنسول v6: گزارش'
+integ "$ASSETS/AdminChat.tsx"                 'WEEKDAYS_FA'                   'کنسول v6: ساعات کاری'
+integ "$ASSETS/AdminChat.tsx"                 'submitCanned'                  'کنسول v6: پاسخ آماده'
+integ "$ASSETS/AdminChat.tsx"                 'نسخهٔ ۶ (فاز ۱۵)'              'کنسول v6: نسخه'
+integ "$ASSETS/AdminSubscriptions.tsx"        'نمای ۳۶۰'                      'اشتراک‌ها: پاپ‌آپ ۳۶۰'
+integ "$ASSETS/AdminSubscriptions.tsx"        'subscriptions/overview'        'اشتراک‌ها: endpoint'
+integ "$ASSETS/AdminNotifyRules.tsx"          'قواعد اعلان خودکار'            'قواعد اعلان'
+integ "$ASSETS/AdminNotifyRules.tsx"          'daysBefore'                    'قواعد اعلان: روزهای مانده'
+if [ "$INTEG_FAIL" != "0" ]; then
+  echo '=== FATAL: فایل faz15.sh حاوی asset کهنه است — آپلود دوباره faz15.sh لازم است. هیچ تغییری اعمال نشد. ==='
+  exit 1
+fi
+echo "INTEG ALL OK — ۱۸ نشان حیاتی assetها تأیید شد"
 
 # ---------- 4) موتور وصلهٔ فاز ۱۵ ----------
 cat > "$SCRIPTS/faz15-patch.cjs" <<'ENGINE15EOF'
@@ -2939,7 +2962,7 @@ replaceOnce(SETTINGS_GENERAL,
     '  const [videoMaxMb, setVideoMaxMb] = useState(8);',
     '  const [mediaSaving, setMediaSaving] = useState(false);',
   ].join('\n'),
-  'fe:gen-media-state', 'saveMedia');
+  'fe:gen-media-state', 'videoMaxMb');
 replaceOnce(SETTINGS_GENERAL,
   [
     '    return () => {',
@@ -3001,7 +3024,7 @@ replaceOnce(SETTINGS_GENERAL,
     '',
     '      <Card className="adm-savebar">',
   ].join('\n'),
-  'fe:gen-media-card', 'محدودیت‌های رسانه');
+  'fe:gen-media-card', '<legend>محدودیت‌های رسانه</legend>');
 
 // انتشار پست: سقف ویدئو از تنظیمات
 replaceOnce(POSTNEW,
@@ -3135,8 +3158,45 @@ ENGINE15EOF
 node --check "$SCRIPTS/faz15-patch.cjs" || { echo 'FATAL: faz15-patch.cjs syntax error'; exit 1; }
 echo "engine written + syntax OK"
 
-# ---------- 5) htaccess: قانون canonical ادمین بعد از RewriteEngine On ----------
-echo '=== 5) LIVE htaccess canonical fix (node) ==='
+# ---------- 5) sandbox gate (backend + frontend) — قبل از هر تغییری در پروژهٔ واقعی ----------
+echo '=== 5) sandbox gate (backend + frontend) ==='
+rm -rf "$SANDBOX"; mkdir -p "$SANDBOX"
+(cd "$HOME_ROOT" && tar --exclude='./app/node_modules' --exclude='./frontend/node_modules' --exclude='./.git' --exclude='./logs' --exclude='./backups' --exclude='./sandbox' --exclude='./public_html' -cf - app frontend) | (cd "$SANDBOX" && tar xf -) || { echo 'sandbox copy failed'; rm -rf "$SANDBOX"; exit 1; }
+ln -sfn "$APP/node_modules" "$SANDBOX/app/node_modules"
+ln -sfn "$FE/node_modules" "$SANDBOX/frontend/node_modules"
+
+node "$SCRIPTS/faz15-patch.cjs" "$SANDBOX" "$ASSETS" "$LOGS/faz15-files.txt" "$LOGS/faz15-ops.txt"
+PATCH_RC=$?
+if [ "$PATCH_RC" != "0" ]; then
+  echo '=== GATE PATCH FAILED — پروژهٔ واقعی دست‌نخورده ماند ==='
+  tail -n 30 "$LOGS/faz15-ops.txt"
+  rm -rf "$SANDBOX"; exit 1
+fi
+
+BE_OK=1; FE_OK=1
+(cd "$SANDBOX/app" && npm run build) > "$LOGS/faz15-gate-backend.log" 2>&1 || BE_OK=0
+if [ "$BE_OK" = "1" ]; then
+  (cd "$SANDBOX/frontend" && npm run build) > "$LOGS/faz15-gate-frontend.log" 2>&1 || FE_OK=0
+fi
+if [ "$BE_OK" != "1" ] || [ "$FE_OK" != "1" ]; then
+  echo '=== GATE FAILED — پروژهٔ واقعی دست‌نخورده ماند ==='
+  echo '--- backend errors ---'; grep -E "error TS" "$LOGS/faz15-gate-backend.log" 2>/dev/null | head -12 || tail -n 20 "$LOGS/faz15-gate-backend.log"
+  echo '--- frontend errors ---'; grep -E "error TS" "$LOGS/faz15-gate-frontend.log" 2>/dev/null | head -12 || tail -n 20 "$LOGS/faz15-gate-frontend.log"
+  rm -rf "$SANDBOX"; exit 1
+fi
+echo 'GATE OK — بکند و فرانت‌اند پچ‌شده با کامپایلر خود پروژه سبز شدند'
+rm -rf "$SANDBOX"
+
+# ---------- 6) اعمال روی مسیر پروژهٔ واقعی (با بکاپ کامل) ----------
+echo '=== 6) apply to project (با بکاپ) ==='
+BAKLIST="$FE_SCW $FE_ADMINCHAT $FE_ANALYTICS $BE_CHAT $BE_SETTINGS $BE_ADMIN $BE_TICK $BE_LOCALENG $FE/src/pages/admin/shared.tsx $FE/src/App.tsx $FE/src/pages/admin/AdminBroadcast.tsx $FE/src/pages/admin/AdminSettingsGeneral.tsx $FE/src/pages/dashboard/PostNew.tsx"
+for f in $BAKLIST; do
+  [ -f "$f" ] && cp -p "$f" "$BK/$(basename "$f").bak-faz15-$STAMP"
+done
+node "$SCRIPTS/faz15-patch.cjs" "$HOME_ROOT" "$ASSETS" "$LOGS/faz15-files.txt" "$LOGS/faz15-ops.txt" || { echo 'apply failed — بکاپ‌ها در دسترس است'; exit 1; }
+
+# ---------- 7) htaccess canonical — فقط بعد از گیت سبز و اعمال موفق ----------
+echo '=== 7) LIVE htaccess canonical fix (node) ==='
 if [ -f "$HTACCESS_LIVE" ]; then
   cp -p "$HTACCESS_LIVE" "$BK/.htaccess.live.bak-faz15-$STAMP"
   HTACCESS_LIVE="$HTACCESS_LIVE" node -e '
@@ -3145,7 +3205,6 @@ const p = process.env.HTACCESS_LIVE;
 let s = fs.readFileSync(p, "utf8");
 const lines = s.split("\n");
 const canonical = "RewriteRule ^dashboard/admin(/(users|plans|subscriptions|payments|gateways|sms|email|channels|bots|broadcast|tickets|chat|support-team|surveys|logs|settings(/(general|ai|gold|referral|security))?))?/?$ /index.html [L]";
-// تشخیص: آیا قانون canonical در ۱۵ خطِ بعد از RewriteEngine On هست؟
 let engIdx = lines.findIndex((l) => /RewriteEngine\s+On/i.test(l));
 if (engIdx === -1) {
   console.log("LIVE htaccess: RewriteEngine On یافت نشد — درج بلوک در ابتدای فایل");
@@ -3162,10 +3221,9 @@ if (near) {
 } else {
   lines.splice(engIdx + 1, 0, canonical);
   fs.writeFileSync(p, lines.join("\n"));
-  console.log("LIVE htaccess: قانون canonical ادمین (با chat و subscriptions) بلافاصله بعد از RewriteEngine On درج شد — دیگر هیچ قانون ۴۰۴ِ قبلی جلوی آن را نمی‌گیرد");
+  console.log("LIVE htaccess: قانون canonical ادمین (با chat و subscriptions) بلافاصله بعد از RewriteEngine On درج شد");
 }
 '
-  grep -c 'dashboard/admin(' "$HTACCESS_LIVE" | xargs -I{} echo "تعداد کل قوانین ادمین در htaccess زنده: {} (جزئیات در لاگ تشخیص)"
 else
   echo "WARN: $HTACCESS_LIVE یافت نشد"
 fi
@@ -3190,43 +3248,6 @@ else { lines.splice(engIdx + 1, 0, canonical); fs.writeFileSync(p, lines.join("\
 else
   echo "REPO htaccess: یافت نشد (طبیعی در برخی نصب‌ها)"
 fi
-
-# ---------- 6) sandbox gate ----------
-echo '=== 6) sandbox gate (backend + frontend) ==='
-rm -rf "$SANDBOX"; mkdir -p "$SANDBOX"
-(cd "$HOME_ROOT" && tar --exclude='./app/node_modules' --exclude='./frontend/node_modules' --exclude='./.git' --exclude='./logs' --exclude='./backups' --exclude='./sandbox' --exclude='./public_html' -cf - app frontend) | (cd "$SANDBOX" && tar xf -) || { echo 'sandbox copy failed'; rm -rf "$SANDBOX"; exit 1; }
-ln -sfn "$APP/node_modules" "$SANDBOX/app/node_modules"
-ln -sfn "$FE/node_modules" "$SANDBOX/frontend/node_modules"
-
-node "$SCRIPTS/faz15-patch.cjs" "$SANDBOX" "$ASSETS" "$LOGS/faz15-files.txt" "$LOGS/faz15-ops.txt"
-PATCH_RC=$?
-if [ "$PATCH_RC" != "0" ]; then
-  echo '=== GATE PATCH FAILED — پروژهٔ واقعی دست‌نخورده ماند ==='
-  tail -n 30 "$LOGS/faz15-ops.txt"
-  rm -rf "$SANDBOX"; exit 1
-fi
-
-BE_OK=1; FE_OK=1
-(cd "$SANDBOX/app" && npm run build) > "$LOGS/faz15-gate-backend.log" 2>&1 || BE_OK=0
-if [ "$BE_OK" = "1" ]; then
-  (cd "$SANDBOX/frontend" && npm run build) > "$LOGS/faz15-gate-frontend.log" 2>&1 || FE_OK=0
-fi
-if [ "$BE_OK" != "1" ] || [ "$FE_OK" != "1" ]; then
-  echo '=== GATE FAILED — پروژهٔ واقعی دست‌نخورده ماند ==='
-  echo '--- backend tail ---'; tail -n 30 "$LOGS/faz15-gate-backend.log" 2>/dev/null || true
-  echo '--- frontend tail ---'; tail -n 30 "$LOGS/faz15-gate-frontend.log" 2>/dev/null || true
-  rm -rf "$SANDBOX"; exit 1
-fi
-echo 'GATE OK — بکند و فرانت‌اند پچ‌شده با کامپایلر خود پروژه سبز شدند'
-rm -rf "$SANDBOX"
-
-# ---------- 7) اعمال روی مسیر پروژهٔ واقعی (با بکاپ کامل) ----------
-echo '=== 7) apply to project (با بکاپ) ==='
-BAKLIST="$FE_SCW $FE_ADMINCHAT $FE_ANALYTICS $BE_CHAT $BE_SETTINGS $BE_ADMIN $BE_TICK $BE_LOCALENG $FE/src/pages/admin/shared.tsx $FE/src/App.tsx $FE/src/pages/admin/AdminBroadcast.tsx $FE/src/pages/admin/AdminSettingsGeneral.tsx $FE/src/pages/dashboard/PostNew.tsx"
-for f in $BAKLIST; do
-  [ -f "$f" ] && cp -p "$f" "$BK/$(basename "$f").bak-faz15-$STAMP"
-done
-node "$SCRIPTS/faz15-patch.cjs" "$HOME_ROOT" "$ASSETS" "$LOGS/faz15-files.txt" "$LOGS/faz15-ops.txt" || { echo 'apply failed — بکاپ‌ها در دسترس است'; exit 1; }
 
 # ---------- 8) build واقعی + restart + دیپلوی ----------
 echo '=== 8) build + deploy ==='
@@ -3293,20 +3314,22 @@ echo ''
 echo '================================================================'
 echo "=== faz15 $FAZ15_VERSION — خلاصهٔ نهایی ==="
 echo '================================================================'
-echo '✔ ۴۰۴ ادمین‌چت: قانون canonical ادمین بلافاصله بعد از RewriteEngine On درج شد — قانون ۴۰۴ قبلی دیگر سایه نمی‌اندازد (dump تشخیصی در لاگ)'
+echo '✔ ۴۰۴ ادمین‌چت: قانون canonical ادمین بلافاصله بعد از RewriteEngine On — قانون ۴۰۴ قبلی دیگر سایه نمی‌اندازد (dump تشخیصی در لاگ)'
 echo '✔ کارت نرخ موفقیت: 🎯 + نشان «پایداری عالی/مطلوب» برگشت — بدون حلقهٔ تکراری'
 echo '✔ سقف حجم ویدئو: پنل مدیریت ← تنظیمات عمومی ← «محدودیت‌های رسانه» (۱-۲۰۰ مگابایت) — فرم + سرور'
 echo '✔ اشتراک کاربران: صفحهٔ جدید با کادر هر پلن + دکمهٔ ۳۶۰ هر عضو → پاپ‌آپ نوع/وضعیت/شروع/پایان'
 echo '✔ اعلان خودکار: قواعد «روز مانده تا پایان اشتراک» با قالب {name} {plan} {days} {date} {link} + کانال‌های متصل + بدون تکرار'
 echo '✔ چت v6: ساعات پاسخ‌گویی + حباب پیش‌دستانهٔ قابل تنظیم + پاسخ‌های آماده + پاسخ به‌عنوان پشتیبان + گزارش'
 echo '✔ موتور بومی درجه‌یک: پایگاه دانش گسترده + پاسخ چندموضوعی + پیگیری زمینه‌ای'
+echo '✔ سخت‌گیری فاز ۱۵ب: self-check نشان‌های asset + گیت قبل از هر تغییر + htaccess فقط پس از گیت سبز'
 echo ''
 echo 'قدم بعدی شما:'
-echo '۱) /dashboard/admin/chat را رفرش کنید → این بار کنسول ۶ بخشی باز می‌شود (ساعات کاری/حباب/پاسخ آماده/گزارش)'
+echo '۱) /dashboard/admin/chat را رفرش کنید → کنسول ۶ بخشی باز می‌شود (ساعات کاری/حباب/پاسخ آماده/گزارش)'
 echo '۲) /dashboard/admin/subscriptions → کادر هر اشتراک + پاپ‌آپ ۳۶۰ هر عضو'
 echo '۳) اطلاع‌رسانی ← «قواعد اعلان خودکار»: یک قاعده بسازید (۱،۲ روز مانده + همهٔ کانال‌ها) و ذخیره کنید'
 echo '۴) تنظیمات عمومی ← «محدودیت‌های رسانه»: سقف ویدئو را تغییر دهید و در فرم انتشار ببینید'
-echo '۵) /dashboard/analytics → 🎯 + نوع پایداری بدون حلقه'
+echo '۵) مرکز تنظیمات ← هوش مصنوعی: سرویس‌دهندهٔ سفارشی (baseUrl+کلید+مدل) بسازید و در «پاسخ‌گوی هوشمند» چت انتخابش کنید'
+echo '۶) /dashboard/analytics → 🎯 + نوع پایداری بدون حلقه'
 echo ''
 echo 'لاگ‌ها: '"$LOGS"'/faz15-ops.txt | '"$LOGS"'/faz15-files.txt | '"$LOGS"'/faz15-dump.txt | '"$LOGS"'/faz15-gate-backend.log | '"$LOGS"'/faz15-gate-frontend.log | '"$LOGS"'/faz15-backend.log'
 echo '=== faz15 پایان ==='
