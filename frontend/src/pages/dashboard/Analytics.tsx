@@ -693,12 +693,14 @@ export default function Analytics() {
   const workflowRate = Number(summary.automation.workflows.successRate ?? 0);
   const totalRevenue = Number(summary.revenue.paymentsCompletedRial ?? 0);
   const totalEvents = Number(summary.events.total ?? (summary.events.sent + summary.events.failed));
+  // فاز ۱۳: بدون داده، دیگر «۱۰۰٪» جعلی نشان نمی‌دهیم — «—» با برچسب «بدون داده»
+  const hasDeliveryData = totalEvents > 0;
   const successRate =
     summary.successRate !== null
       ? summary.successRate
-      : totalEvents > 0
+      : hasDeliveryData
       ? Math.round((summary.events.sent / totalEvents) * 100)
-      : 100;
+      : null;
 
   return (
     <div className="analytics-page" dir="rtl">
@@ -786,21 +788,31 @@ export default function Analytics() {
           <div className="analytics-kpi__meta">نیازمند بررسی توکن یا دسترسی مدیر ربات</div>
         </Card>
 
-        {/* KPI 3: Overall Success Rate */}
+        {/* KPI 3: Overall Success Rate — فاز ۱۳: نمایش صادقانه با تفکیک بدون داده */}
         <Card className="analytics-kpi analytics-kpi--ring">
           <div className="analytics-kpi__top">
             <div className="analytics-kpi__glyph">🎯</div>
-            <RingGauge
-              value={successRate}
-              tone={successRate >= 90 ? 'success' : successRate >= 70 ? 'brand' : 'danger'}
-            />
-            <Badge tone={successRate >= 90 ? 'success' : successRate >= 70 ? 'brand' : 'danger'}>
-              {successRate >= 90 ? 'پایداری عالی' : successRate >= 70 ? 'پایداری مطلوب' : 'نیازمند بررسی'}
-            </Badge>
+            {successRate === null ? (
+              <Badge tone="muted">بدون داده</Badge>
+            ) : (
+              <RingGauge
+                value={successRate}
+                tone={successRate >= 90 ? 'success' : successRate >= 70 ? 'brand' : 'danger'}
+              />
+            )}
+            {successRate !== null && (
+              <Badge tone={successRate >= 90 ? 'success' : successRate >= 70 ? 'brand' : 'danger'}>
+                {successRate >= 90 ? 'پایداری عالی' : successRate >= 70 ? 'پایداری مطلوب' : 'نیازمند بررسی'}
+              </Badge>
+            )}
           </div>
-          <div className="analytics-kpi__value">{number(successRate)}٪</div>
+          <div className="analytics-kpi__value">{successRate === null ? '—' : `${number(successRate)}٪`}</div>
           <div className="analytics-kpi__label">نرخ کلی موفقیت</div>
-          <div className="analytics-kpi__meta">نسبت کل ارسال‌های موفق به کل اقدامات</div>
+          <div className="analytics-kpi__meta">
+            {successRate === null
+              ? 'هنوز ارسالی در این بازه ثبت نشده است'
+              : `${number(summary.events.sent)} ارسال موفق از ${number(totalEvents)} اقدام`}
+          </div>
         </Card>
 
         {/* KPI 4: Link Clicks */}
@@ -842,8 +854,8 @@ export default function Analytics() {
                     <PlatformIcon platform={item.platform} size={26} />
                     <strong>{PLATFORM_FA[item.platform] ?? item.platform}</strong>
                   </div>
-                  <Badge tone={rate >= 90 ? 'success' : rate >= 70 ? 'brand' : 'danger'}>
-                    {number(rate)}٪ موفق
+                  <Badge tone={total === 0 ? 'muted' : rate >= 90 ? 'success' : rate >= 70 ? 'brand' : 'danger'}>
+                    {total === 0 ? 'بدون عملیات' : `${number(rate)}٪ موفق`}
                   </Badge>
                 </div>
 

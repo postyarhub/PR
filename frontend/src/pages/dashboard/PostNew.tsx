@@ -843,7 +843,22 @@ export default function PostNew() {
   }
 
   return (
-    <div className={`py-post-new-layout py-post-new-v2 py-post-new-v4${previewOpen ? ' py-preview-open' : ''}`}>
+    <div className={`py-post-new-layout py-post-new-v2 py-post-new-v4 py-post-new-v5${previewOpen ? ' py-preview-open' : ''}`}>
+        <nav className="py-postnew-stepper" aria-label="مراحل ساخت پست">
+          {[{ n: '۱', t: 'متن و رسانه', done: body.trim().length > 0 || mediaItems.length > 0, target: '' },
+            { n: '۲', t: 'کانال‌های مقصد', done: selectedIds.length > 0, target: 'py-sec-channels' },
+            { n: '۳', t: 'انتشار و زمان‌بندی', done: Boolean(scheduledAt), target: 'py-sec-publish' }].map((s) => (
+            <button
+              key={s.t}
+              type="button"
+              className={`py-postnew-step${s.done ? ' py-postnew-step--done' : ''}`}
+              onClick={() => (s.target ? document.getElementById(s.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) : window.scrollTo({ top: 0, behavior: 'smooth' }))}
+            >
+              <span className="py-postnew-step__n" aria-hidden="true">{s.done ? '✓' : s.n}</span>
+              <span className="py-postnew-step__t">{s.t}</span>
+            </button>
+          ))}
+        </nav>
       <div className="py-post-new-heading">
         <div style={{ display: 'grid', gap: 3, minWidth: 0 }}>
           <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>{editMode ? 'ویرایش زمان‌بندی' : 'ساخت پست جدید'}</h1>
@@ -999,7 +1014,7 @@ export default function PostNew() {
           </div>
           <div className="py-post-new-channels">
       <Card pad="lg">
-        <h3 style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۲</span>کانال‌های مقصد</h3>
+        <h3 id="py-sec-channels" style={{ margin: '0 0 12px', fontSize: 15, fontWeight: 700, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۲</span>کانال‌های مقصد</h3>
         <div role="group" aria-label="کانال‌های مقصد" style={{ display: 'grid', gap: 10, gridTemplateColumns: 'minmax(0, 1fr)' }}>
           {activeChannels.map((ch) => (
             <label
@@ -1438,7 +1453,7 @@ export default function PostNew() {
       <Card pad="lg">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
           <div style={{ display: 'grid', gap: 3 }}>
-            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۴</span>⏰ زمان‌بندی انتشار</h3>
+            <h3 id="py-sec-publish" style={{ margin: 0, fontSize: 15.5, fontWeight: 800, display: 'flex', alignItems: 'center' }}><span className="py-secnum">۴</span>⏰ زمان‌بندی انتشار</h3>
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)' }}>تاریخ و ساعت دقیق شمسی — فقط برای دکمهٔ «زمان‌بندی» استفاده می‌شود.</p>
           </div>
           {scheduledAt ? (

@@ -3,7 +3,7 @@ import { useAuth } from '../lib/auth';
 import { faDigits } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* ویجت «چت آنلاین پشتیبانی سایت» — نسخهٔ ۴ (فاز ۱۲)                    */
+/* ویجت «چت آنلاین پشتیبانی سایت» — الهام از راهنمای توسعه‌دهندهٔ mu.chat: کنترل با JS سایت + رویدادها، — نسخهٔ ۵ (فاز ۱۳)                    */
 /*  الهام از ویجت‌های مدرن (mu.chat و مشابه‌ها):                        */
 /*  - کاملاً قابل شخصی‌سازی از پنل مدیریت: رنگ اصلی، سبک دکمه، جای دکمه،  */
 /*    فونت، سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض                     */
@@ -23,6 +23,8 @@ interface ChatMsg {
   text: string;
   createdAt: string;
   agentName?: string | null;
+  /** فاز ۱۳: وضعیت محلی پیام بازدیدکننده برای تیک ارسال (optimistic UI). */
+  status?: 'sending' | 'sent';
 }
 
 interface SessionRef {
@@ -150,8 +152,45 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
   const [formContact, setFormContact] = useState('');
   const [formError, setFormError] = useState('');
   const [seenCount, setSeenCount] = useState(0);
+  // فاز ۱۳ — الهام از mu.chat: حباب پیش‌دستانه، بازخورد پاسخ AI و فرم offline
+  const [teaser, setTeaser] = useState(false);
+  const [ratedIds, setRatedIds] = useState<Record<string, boolean>>({});
+  const [offlineForm, setOfflineForm] = useState({ name: '', contact: '', text: '' });
+  const [offlineSent, setOfflineSent] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<SessionRef | null>(loadRef());
+
+  // فاز ۱۳ — الهام از mu.chat (Developer Guide): کنترل ویجت با جاوااسکریپت سایت
+  // و رویدادهای ready/open برای ردیابی تعامل؛ دکمه‌های سایت می‌توانند گفتگو را باز کنند.
+  useEffect(() => {
+    const w = window as unknown as { PostyarChat?: { open: () => void; close: () => void; toggle: () => void } };
+    w.PostyarChat = {
+      open: () => setOpen(true),
+      close: () => setOpen(false),
+      toggle: () => setOpen((v) => !v),
+    };
+    const onOpen = () => setOpen(true);
+    window.addEventListener('postyar-chat:open', onOpen);
+    try { window.dispatchEvent(new CustomEvent('postyar-chat:ready')); } catch { /* ignore */ }
+    return () => {
+      window.removeEventListener('postyar-chat:open', onOpen);
+      try { delete w.PostyarChat; } catch { /* ignore */ }
+    };
+  }, []);
+
+  // فاز ۱۳: حباب پیش‌دستانه — یک‌بار در هر بازدید، ۷ ثانیه پس از ورود
+  useEffect(() => {
+    let shown = false;
+    try { shown = window.sessionStorage.getItem('postyar.chat.teaser') === '1'; } catch { /* ignore */ }
+    if (shown) return;
+    const t = window.setTimeout(() => setTeaser(true), 7000);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  const dismissTeaser = useCallback(() => {
+    setTeaser(false);
+    try { window.sessionStorage.setItem('postyar.chat.teaser', '1'); } catch { /* ignore */ }
+  }, []);
 
   const ap = status?.appearance ?? null;
   const accent = (ap?.accentColor ?? '').trim();
@@ -204,11 +243,12 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     void fetchStatus();
   }, [fetchStatus]);
 
-  const ensureSession = useCallback(async (): Promise<SessionRef | null> => {
+  const ensureSession = useCallback(async (overrideWho?: Who): Promise<SessionRef | null> => {
     if (sessionRef.current) return sessionRef.current;
     try {
       const body: Record<string, unknown> = {};
-      if (who) { body.displayName = who.displayName; body.contact = who.contact; }
+      const activeWho = overrideWho ?? who;
+      if (activeWho) { body.displayName = activeWho.displayName; body.contact = activeWho.contact; }
       const res = await fetch(`${API}/session`, { method: 'POST', headers: authHeaders, body: JSON.stringify(body) });
       const json = (await res.json()) as { success: boolean; data?: SessionRef; error?: { message?: string } };
       if (json.success && json.data) {
@@ -287,7 +327,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     try {
       const s = await ensureSession();
       if (!s) return;
-      const optimistic: ChatMsg = { id: `tmp-${Date.now()}`, role: 'VISITOR', text: t, createdAt: new Date().toISOString() };
+      const optimistic: ChatMsg = { id: `tmp-${Date.now()}`, role: 'VISITOR', text: t, createdAt: new Date().toISOString(), status: 'sending' };
       setMsgs((m) => [...m, optimistic]);
       setText('');
       const res = await fetch(`${API}/message`, {
@@ -298,6 +338,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
       const json = (await res.json()) as { success: boolean; error?: { message?: string }; data?: { reply?: ChatMsg } };
       if (json.success) {
         const reply = json.data?.reply;
+        setMsgs((m) => m.map((x) => (x.id === optimistic.id ? { ...x, status: 'sent' } : x)));
         if (reply) setMsgs((m) => [...m, reply]);
         else await refresh();
       } else {
@@ -316,7 +357,64 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     }
   }, [text, busy, ensureSession, refresh, authHeaders]);
 
+  // فاز ۱۳ — الهام از mu.chat: رضایت‌سنجی پس از پاسخ هوش مصنوعی (ثبت در رشتهٔ گفتگو)
+  const rateReply = useCallback(async (msgId: string, up: boolean) => {
+    if (ratedIds[msgId]) return;
+    setRatedIds((r) => ({ ...r, [msgId]: true }));
+    const s = await ensureSession();
+    if (!s) return;
+    const feedback = up
+      ? '👍 پاسخ مفید بود؛ ممنون!'
+      : '👎 این پاسخ کمک نکرد؛ لطفاً با پشتیبان انسانی پیگیری کنید.';
+    try {
+      await fetch(`${API}/message`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ sessionId: s.sessionId, visitorToken: s.visitorToken, text: feedback }),
+      });
+      setMsgs((m) => [...m, { id: `fb-${Date.now()}`, role: 'VISITOR', text: feedback, createdAt: new Date().toISOString() }]);
+      if (!up) {
+        setMsgs((m) => [...m, {
+          id: `fb2-${Date.now()}`,
+          role: 'AI',
+          text: 'عذرخواهی می‌کنم! 🙏 بازخورد شما ثبت شد؛ برای پیگیری انسانی از بخش «پشتیبانی و تیکت‌ها» داخل داشبورد تیکت بزنید تا سریع‌تر رسیدگی شود.',
+          createdAt: new Date().toISOString(),
+        }]);
+      }
+    } catch { /* ignore */ }
+  }, [ratedIds, ensureSession, authHeaders]);
+
+  // فاز ۱۳ — الهام از mu.chat: فرم پیام در نبود پشتیبان (وقتی AI هم خاموش است)
+  const submitOfflineForm = useCallback(async () => {
+    const name = offlineForm.name.trim();
+    const contact = offlineForm.contact.trim();
+    const body = offlineForm.text.trim();
+    if (name.length < 2 || contact.length < 4 || body.length < 3) {
+      setFormError('نام، راه تماس و متن پیام را کامل وارد کنید.');
+      return;
+    }
+    setFormError('');
+    setBusy(true);
+    try {
+      const s = await ensureSession({ displayName: name, contact });
+      if (!s) return;
+      await fetch(`${API}/message`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ sessionId: s.sessionId, visitorToken: s.visitorToken, text: body }),
+      });
+      setMsgs((m) => [...m, { id: `of-${Date.now()}`, role: 'VISITOR', text: body, createdAt: new Date().toISOString() }]);
+      setOfflineSent(true);
+      setOfflineForm({ name: '', contact: '', text: '' });
+    } catch {
+      setFormError('ارسال پیام ناموفق بود؛ دوباره تلاش کنید.');
+    } finally {
+      setBusy(false);
+    }
+  }, [offlineForm, ensureSession, authHeaders]);
+
   const online = status?.online === true;
+  const aiEnabled = status?.aiEnabled !== false;
   const agentTitle = authenticated
     ? `متصل به حساب ${accountName || status?.displayName || 'شما'}`
     : who
@@ -348,6 +446,24 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         <span style={{ fontSize: 9.5, color: 'var(--text-3)', paddingInline: 4 }}>
           {m.role === 'AGENT' && m.agentName ? `پشتیبان ${m.agentName} · ` : m.role === 'AI' ? 'دستیار هوشمند · ' : ''}
           {faClock(m.createdAt)}
+          {m.status === 'sending' ? ' · در حال ارسال…' : m.status === 'sent' ? ' ✓' : ''}
+        </span>
+      )}
+      {m.role === 'AI' && (
+        <span style={{ fontSize: 9, color: 'var(--text-3)', paddingInline: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+          <span aria-hidden="true">📌</span> پاسخ بر پایهٔ راهنمای رسمی پُست‌یار
+        </span>
+      )}
+      {m.role === 'AI' && (
+        <span style={{ display: 'flex', gap: 6, paddingInline: 4 }}>
+          {ratedIds[m.id] ? (
+            <span style={{ fontSize: 10, color: 'var(--text-3)' }}>بازخورد شما ثبت شد؛ ممنون 🙏</span>
+          ) : (
+            <>
+              <button type="button" className="py-chat-rate" aria-label="پاسخ مفید بود" onClick={() => void rateReply(m.id, true)}>👍</button>
+              <button type="button" className="py-chat-rate" aria-label="پاسخ کمک نکرد" onClick={() => void rateReply(m.id, false)}>👎</button>
+            </>
+          )}
         </span>
       )}
     </div>
@@ -364,6 +480,8 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         .py-chat-fab:hover .py-chat-fab__tip { opacity: 1; transform: translateX(0); pointer-events: auto; }
         .py-chat-fab__tip { opacity: 0; pointer-events: none; transition: all .18s ease; }
         @media (hover: none), (max-width: 640px) { .py-chat-fab__tip { display: none; } }
+        .py-chat-rate { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; font-size: 11px; padding: 2px 8px; cursor: pointer; transition: all .15s ease; line-height: 1.5; }
+        .py-chat-rate:hover { border-color: ${brand}; background: ${brandSoft}; transform: scale(1.08); }
       `}</style>
 
       <button
@@ -371,7 +489,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
         dir="rtl"
         className="py-chat-fab"
         aria-label={open ? 'بستن گفتگوی پشتیبانی' : 'گفتگوی آنلاین پشتیبانی'}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => { setOpen((v) => !v); dismissTeaser(); }}
         style={{
           position: 'fixed', bottom: lifted ? 86 : 18, zIndex: 44, width: fabSize, height: fabSize,
           borderRadius: 999, border: fabBorder, background: fabBg,
@@ -428,6 +546,47 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
           </span>
         )}
       </button>
+
+      {!open && teaser && (
+        <div
+          dir="rtl"
+          role="status"
+          aria-label="دعوت به گفتگو"
+          style={{
+            position: 'fixed', bottom: lifted ? 96 : 28, zIndex: 44, maxWidth: 'min(78vw, 300px)',
+            borderRadius: 16, background: 'var(--surface)', border: '1px solid var(--border)',
+            boxShadow: '0 18px 44px rgba(9,16,38,0.30)', padding: '13px 15px', display: 'grid', gap: 8,
+            fontFamily: panelFont, animation: 'py-chat-pop .25s cubic-bezier(0.2,0.8,0.3,1)', ...sideStyle,
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+            <img src={logoUrl} alt="" style={{ width: 22, height: 22, borderRadius: 999, objectFit: 'cover' }} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            <strong style={{ fontSize: 12.5 }}>{headerTitle}</strong>
+            <button
+              type="button"
+              onClick={() => dismissTeaser()}
+              aria-label="بستن دعوت به گفتگو"
+              style={{ marginInlineStart: 'auto', border: 'none', background: 'transparent', color: 'var(--text-3)', fontSize: 14, cursor: 'pointer', lineHeight: 1 }}
+            >
+              ×
+            </button>
+          </span>
+          <span style={{ fontSize: 11.5, color: 'var(--text-2)', lineHeight: 1.9 }}>
+            {welcome}
+          </span>
+          <button
+            type="button"
+            onClick={() => { setOpen(true); dismissTeaser(); }}
+            style={{
+              border: 'none', background: fabBg, color: fabColor, borderRadius: 10,
+              padding: '8px 12px', fontSize: 12, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
+              justifySelf: 'start',
+            }}
+          >
+            شروع گفتگو 💬
+          </button>
+        </div>
+      )}
 
       {open && (
         <div
@@ -576,36 +735,94 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
                 )}
               </div>
 
-              <form
-                onSubmit={(e) => { e.preventDefault(); void send(); }}
-                style={{ display: 'flex', gap: 8, padding: 12, borderTop: '1px solid var(--border)', background: 'var(--surface)' }}
-              >
-                <input
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="پیام خود را بنویسید…"
-                  aria-label="متن پیام چت پشتیبانی"
-                  maxLength={1500}
-                  style={{
-                    flex: 1, minWidth: 0, borderRadius: 12, border: '1px solid var(--border)',
-                    background: 'var(--surface-2)', color: 'var(--text)', padding: '10px 13px', fontSize: 13, fontFamily: 'inherit',
-                  }}
-                />
-                <button
-                  type="submit"
-                  disabled={busy || !text.trim()}
-                  aria-label="ارسال پیام"
-                  style={{
-                    width: 44, borderRadius: 12, border: 'none', background: fabBg,
-                    color: fabColor, cursor: busy || !text.trim() ? 'not-allowed' : 'pointer', opacity: busy || !text.trim() ? 0.55 : 1,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  }}
+              {!online && !aiEnabled ? (
+                <form
+                  onSubmit={(e) => { e.preventDefault(); void submitOfflineForm(); }}
+                  style={{ display: 'grid', gap: 9, padding: 12, borderTop: '1px solid var(--border)', background: 'var(--surface)' }}
                 >
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" />
-                  </svg>
-                </button>
-              </form>
+                  {offlineSent ? (
+                    <div style={{ display: 'grid', gap: 6, textAlign: 'center' }}>
+                      <span style={{ fontSize: 26 }} aria-hidden="true">✅</span>
+                      <strong style={{ fontSize: 12.5 }}>پیام شما ثبت شد!</strong>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-2)', lineHeight: 1.8 }}>
+                        همکاران ما در اولین فرصت از راه «{offlineForm.contact || 'راه تماس ثبت‌شده'}» پاسخ می‌دهند؛ در داشبورد هم می‌توانید گفتگو را پیگیری کنید.
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <strong style={{ fontSize: 12 }}>پشتیبان آنلاین نیست — پیام بگذارید تا پاسخ بگیرید</strong>
+                      <input
+                        value={offlineForm.name}
+                        onChange={(e) => setOfflineForm((f) => ({ ...f, name: e.target.value }))}
+                        placeholder="نام شما"
+                        aria-label="نام شما برای پیام آفلاین"
+                        maxLength={80}
+                        style={{ borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', padding: '9px 12px', fontSize: 12.5, fontFamily: 'inherit' }}
+                      />
+                      <input
+                        value={offlineForm.contact}
+                        onChange={(e) => setOfflineForm((f) => ({ ...f, contact: e.target.value }))}
+                        placeholder="ایمیل یا شمارهٔ موبایل برای پاسخ"
+                        aria-label="راه تماس برای پیام آفلاین"
+                        maxLength={120}
+                        style={{ borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', padding: '9px 12px', fontSize: 12.5, fontFamily: 'inherit' }}
+                      />
+                      <textarea
+                        value={offlineForm.text}
+                        onChange={(e) => setOfflineForm((f) => ({ ...f, text: e.target.value }))}
+                        placeholder="پیام شما…"
+                        aria-label="متن پیام آفلاین"
+                        rows={3}
+                        maxLength={1500}
+                        style={{ borderRadius: 11, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', padding: '9px 12px', fontSize: 12.5, fontFamily: 'inherit', resize: 'vertical' }}
+                      />
+                      {formError && <div role="alert" style={{ fontSize: 11, color: '#ef4444', fontWeight: 700 }}>{formError}</div>}
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        style={{
+                          border: 'none', background: fabBg, color: fabColor, borderRadius: 11,
+                          padding: '10px 14px', fontSize: 12.5, fontWeight: 800, cursor: busy ? 'not-allowed' : 'pointer',
+                          opacity: busy ? 0.6 : 1, fontFamily: 'inherit',
+                        }}
+                      >
+                        ثبت پیام برای پشتیبانی 📩
+                      </button>
+                    </>
+                  )}
+                </form>
+              ) : (
+                <form
+                  onSubmit={(e) => { e.preventDefault(); void send(); }}
+                  style={{ display: 'flex', gap: 8, padding: 12, borderTop: '1px solid var(--border)', background: 'var(--surface)' }}
+                >
+                  <input
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    placeholder="پیام خود را بنویسید…"
+                    aria-label="متن پیام چت پشتیبانی"
+                    maxLength={1500}
+                    style={{
+                      flex: 1, minWidth: 0, borderRadius: 12, border: '1px solid var(--border)',
+                      background: 'var(--surface-2)', color: 'var(--text)', padding: '10px 13px', fontSize: 13, fontFamily: 'inherit',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !text.trim()}
+                    aria-label="ارسال پیام"
+                    style={{
+                      width: 44, borderRadius: 12, border: 'none', background: fabBg,
+                      color: fabColor, cursor: busy || !text.trim() ? 'not-allowed' : 'pointer', opacity: busy || !text.trim() ? 0.55 : 1,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    }}
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" />
+                    </svg>
+                  </button>
+                </form>
+              )}
             </>
           )}
         </div>

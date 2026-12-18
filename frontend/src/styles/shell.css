@@ -987,3 +987,41 @@
 /* faz12 — سبک‌های گردش‌کار/ربات (تکمیلی؛ سازگار با تم فعلی) */
 .wf-template-link:hover { border-color: var(--brand) !important; }
 
+/* faz13 — انتشار پست v5: استپر شیشه‌ای + اکشن‌بار مدرن + سرصفحهٔ بخش‌ها */
+.py-postnew-stepper {
+  position: sticky; top: 8px; z-index: 30;
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border); border-radius: 16px; padding: 9px 12px;
+  box-shadow: 0 10px 26px rgba(9,16,38,0.10);
+  margin-bottom: 14px;
+}
+.py-postnew-step {
+  display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-2); border-radius: 999px;
+  padding: 6px 13px 6px 8px; font-size: 12px; font-weight: 750; cursor: pointer;
+  font-family: inherit; transition: all .16s ease;
+}
+.py-postnew-step:hover { border-color: var(--brand); color: var(--text); transform: translateY(-1px); }
+.py-postnew-step__n {
+  width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center;
+  background: var(--border); color: var(--text); font-size: 11px; font-weight: 900; flex: 0 0 auto;
+}
+.py-postnew-step--done .py-postnew-step__n { background: var(--success); color: #fff; }
+.py-postnew-step--done { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); color: var(--text); }
+.py-post-new-v5 .py-postbar {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-radius: 18px; border: 1px solid var(--border);
+  box-shadow: 0 -6px 30px rgba(9,16,38,0.16);
+}
+.py-post-new-v5 .py-postbar__chip {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 999px; font-weight: 700;
+}
+.py-post-new-v5 .py-secnum {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; margin-inline-end: 9px;
+  border-radius: 9px; background: var(--brand-soft); color: var(--brand); font-size: 12.5px; font-weight: 900;
+}
+.py-post-new-v5 h3[id] { scroll-margin-top: 84px; }

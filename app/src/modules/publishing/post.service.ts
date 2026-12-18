@@ -98,6 +98,8 @@ function cleanSearch(term: string): string {
 
 async function requireOwnedPost(tenantId: string, postId: string) {
   const db = getDb();
+  // فاز ۱۳: خواندن کامل پست هم به ستون کاور نیاز دارد.
+  await ensurePostMediaCoversColumn();
   const [post] = await db
     .select()
     .from(posts)
@@ -163,6 +165,10 @@ async function ensurePostMediaCoversColumn(): Promise<void> {
   }
   return mediaCoversColumnPromise;
 }
+
+// فاز ۱۳: اجرای پیش‌دستانه هنگام بوت ماژول — رفع ۵۰۰ دائمی GET /posts وقتی
+// ستون media_covers_json هنوز وجود ندارد (select() همهٔ ستون‌ها را می‌خواند).
+void ensurePostMediaCoversColumn();
 
 async function resolvePostMediaIds(
   tenantId: string,
@@ -805,6 +811,8 @@ export interface PostListResult {
 
 export async function listPosts(tenantId: string, query: PostListQuery): Promise<PostListResult> {
   const db = getDb();
+  // فاز ۱۳: لیست پست‌ها با select() همهٔ ستون‌ها را می‌خواند — ستون کاور باید موجود باشد.
+  await ensurePostMediaCoversColumn();
   const page = Math.max(1, query.page ?? 1);
   const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 20));
 
