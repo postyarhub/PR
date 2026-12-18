@@ -4,8 +4,6 @@ import { Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageLoadi
 import { PLATFORM_ICONS } from '../../components/PlatformIcons';
 import { useToast } from '../../lib/toast';
 import { faDate, faNumber, PLATFORM_FA } from '../../lib/format';
-import RubikaConnectCard from '../../components/RubikaConnectCard';
-import OtherChannelsCard from '../../components/OtherChannelsCard';
 
 type Platform = ChannelDto['platform'];
 
@@ -446,9 +444,7 @@ export default function Channels() {
         <Button data-tour="chs-new" onClick={openModal}>+ اتصال کانال جدید</Button>
       </div>
 
-      <div data-tour="chs-rubika-card"><RubikaConnectCard /></div>
-      <div data-tour="chs-other"><OtherChannelsCard /></div>
-
+            
       {channels.length === 0 ? (
         <EmptyState
           icon="📻"

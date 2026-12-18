@@ -404,7 +404,7 @@ export default function Settings() {
             </Select>
           </Field>
         </div>
-        <Button onClick={() => void saveInfo()} loading={savingInfo}>ذخیره تغییرات</Button>
+        <Button data-tour="set-save" onClick={() => void saveInfo()} loading={savingInfo}>ذخیره تغییرات</Button>
       </Card>
 
       <Card pad="lg">
@@ -439,7 +439,7 @@ export default function Settings() {
           </Field>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Button onClick={() => void changePassword()} loading={savingPassword}>تغییر رمز عبور</Button>
+          <Button data-tour="set-pass" onClick={() => void changePassword()} loading={savingPassword}>تغییر رمز عبور</Button>
           <span style={{ fontSize: 12, color: 'var(--text-2)' }}>
             پس از تغییر، همهٔ نشست‌های فعال شما خارج می‌شوند.
           </span>

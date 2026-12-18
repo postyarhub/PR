@@ -18,6 +18,7 @@ import HomeSurvey from '../components/HomeSurvey';
 import HomeFeedback from '../components/HomeFeedback';
 import { EnamadSeal } from '../components/EnamadSeal';
 import OnboardingTour from '../components/OnboardingTour';
+import SupportChatWidget from '../components/SupportChatWidget';
 
 /* ------------------------------------------------------------------ */
 /* Landing shell — floating glass header + footer (Task 14-a)          */
@@ -192,6 +193,7 @@ export function LandingLayout() {
       </footer>
 
       <AuthModal open={authOpen} mode={authMode} onModeChange={setAuthMode} onClose={() => setAuthOpen(false)} />
+      <SupportChatWidget />
     </div>
   );
 }

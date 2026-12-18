@@ -996,3 +996,20 @@ export const userFeedback = mysqlTable('user_feedback', {
   index('idx_user_feedback_status_created').on(t.status, t.createdAt),
   index('idx_user_feedback_public').on(t.status, t.showOnHomepage, t.updatedAt),
 ]);
+
+// faz9 — چت آنلاین پشتیبانی سایت (جداول جدید؛ بدون تغییر جداول موجود)
+export const supportChatSessions = mysqlTable('support_chat_sessions', {
+  id: char('id', { length: 26 }).primaryKey(),
+  visitorToken: varchar('visitor_token', { length: 64 }).notNull(),
+  displayName: varchar('display_name', { length: 80 }),
+  lastMessageAt: datetime('last_message_at'),
+  createdAt: ts(),
+}, (t) => [index('idx_sc_sessions_visitor').on(t.visitorToken)]);
+
+export const supportChatMessages = mysqlTable('support_chat_messages', {
+  id: char('id', { length: 26 }).primaryKey(),
+  sessionId: char('session_id', { length: 26 }).notNull(),
+  role: mysqlEnum('role', ['VISITOR', 'AI', 'AGENT']).notNull(),
+  text: text('text').notNull(),
+  createdAt: ts(),
+}, (t) => [index('idx_sc_messages_session').on(t.sessionId, t.createdAt)]);

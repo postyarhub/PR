@@ -224,7 +224,7 @@ export default function Support() {
           <h1 style={{ fontSize: 21, fontWeight: 800 }}>پشتیبانی و تیکت‌ها</h1>
           <p style={{ color: 'var(--text-2)', fontSize: 13.5 }}>سؤال یا مشکل خود را ثبت کنید؛ تیم پشتیبانی پاسخ می‌دهد.</p>
         </div>
-        <Button onClick={() => { setNewAttachFile(null); setNewOpen(true); }}>+ تیکت جدید</Button>
+        <Button data-tour="sup-new" onClick={() => { setNewAttachFile(null); setNewOpen(true); }}>+ تیکت جدید</Button>
       </div>
 
       {loading ? (

@@ -312,7 +312,7 @@ export default function Subscription() {
         </Card>
       )}
 
-      <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', marginBottom: 24 }}>
+      <div data-tour="sub-plans" style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', marginBottom: 24 }}>
         {plans.length === 0 ? (
           <EmptyState icon="💎" title="پلنی برای نمایش نیست" description="فهرست پلن‌ها در دسترس نیست؛ کمی بعد دوباره تلاش کنید." />
         ) : (
@@ -370,6 +370,7 @@ export default function Subscription() {
                 <Button
                   block
                   variant={isCurrent ? 'ghost' : 'primary'}
+                  data-tour="sub-choose"
                   onClick={() => openPayModal(plan)}
                 >
                   {isCurrent ? 'تمدید اشتراک' : 'انتخاب این پلن'}

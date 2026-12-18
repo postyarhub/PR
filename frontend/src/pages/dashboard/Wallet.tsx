@@ -97,7 +97,7 @@ export default function Wallet() {
         {!methods.onlineEnabled && methods.cardToCardEnabled && <div className="adm-note adm-note--success" style={{ marginBottom:12 }}><span>روش فعال فعلی: کارت‌به‌کارت</span></div>}
         {!methods.onlineEnabled && !methods.cardToCardEnabled && <div className="adm-note adm-note--warning" style={{ marginBottom:12 }}><span>در حال حاضر هیچ روش پرداختی برای شارژ کیف پول فعال نیست.</span></div>}
         {payMethod==='card_to_card' && methods.cards.length>0 && <div style={{ display:'grid', gap:8, marginBottom:12 }}>{methods.cards.map((c,i)=><div key={c.id ?? i} style={{ border:'1px solid var(--border)', borderRadius:10, padding:10 }}><strong>{c.bankName}</strong><div dir="ltr" style={{ letterSpacing:1, marginTop:4 }}>{c.cardNumber}</div><div style={{ fontSize:12, color:'var(--text-2)', marginTop:4 }}>{c.holderName}</div></div>)}</div>}
-        <Button onClick={() => void submitTopup()} loading={topupBusy} disabled={!methods.onlineEnabled && !methods.cardToCardEnabled}>ایجاد درخواست شارژ</Button>
+        <Button data-tour="wal-topup" onClick={() => void submitTopup()} loading={topupBusy} disabled={!methods.onlineEnabled && !methods.cardToCardEnabled}>ایجاد درخواست شارژ</Button>
       </Card>
       <Card><h2 style={{ fontSize:15,fontWeight:700,marginBottom:10 }}>تبدیل امتیاز به موجودی</h2><Field label="تعداد امتیاز" required hint="هر ۱۰ امتیاز = ۱۰ تومان؛ حداقل تبدیل ۱۰۰ امتیاز."><Input inputMode="numeric" value={convertAmount} onChange={(e)=>setConvertAmount(e.target.value)} placeholder="مثلاً ۱۰۰" /></Field><Button variant="soft" onClick={()=>void submitConvert()} loading={convertBusy}>تبدیل امتیاز</Button></Card>
     </div>

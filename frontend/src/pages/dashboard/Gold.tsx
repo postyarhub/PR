@@ -207,7 +207,7 @@ export default function Gold() {
           </p>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <Button variant="soft" onClick={() => void runNow()} loading={running}>
+          <Button data-tour="gold-run" variant="soft" onClick={() => void runNow()} loading={running}>
             ⚡ اجرای فوری و انتشار
           </Button>
           <Button onClick={() => void save()} loading={saving}>

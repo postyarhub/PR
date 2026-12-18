@@ -405,8 +405,8 @@ export default function WorkflowBuilder() {
           </div>
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Button disabled={used >= MAX_STEPS} onClick={() => setSteps([...steps, newStep('MESSAGE')])}>+ افزودن مرحله</Button>
-            <Button onClick={() => void save()} loading={saving} disabled={steps.length === 0}>
+            <Button data-tour="wf-add" disabled={used >= MAX_STEPS} onClick={() => setSteps([...steps, newStep('MESSAGE')])}>+ افزودن مرحله</Button>
+            <Button data-tour="wf-save" onClick={() => void save()} loading={saving} disabled={steps.length === 0}>
               {editId ? 'ذخیرهٔ تغییرات' : 'ساخت گردش‌کار'}
             </Button>
           </div>

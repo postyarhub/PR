@@ -256,7 +256,7 @@ export default function Ai() {
               <Input value={brandForm.contentNotes ?? ''} maxLength={500} onChange={(e) => setBrandForm((f) => ({ ...f, contentNotes: e.target.value }))} placeholder="مثلاً: از واژهٔ «ارزان» استفاده نشود؛ نام برند همیشه در جملهٔ اول بیاید" />
             </Field>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <Button onClick={() => void saveBrandProfile()} loading={brandSaving} disabled={brandLoading}>ذخیرهٔ حافظهٔ برند</Button>
+              <Button data-tour="ai-brand" onClick={() => void saveBrandProfile()} loading={brandSaving} disabled={brandLoading}>ذخیرهٔ حافظهٔ برند</Button>
               <Button variant="ghost" loading={brandSaving} onClick={() => { setBrandForm({ businessSummary: null, audience: null, toneNotes: null, contentNotes: null, updatedAt: null }); void saveBrandProfile(); }}>پاک‌کردن همه</Button>
               {brandProfile?.updatedAt && <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>آخرین ذخیره: {new Date(brandProfile.updatedAt).toLocaleString('fa-IR')}</span>}
             </div>
@@ -323,7 +323,7 @@ export default function Ai() {
             </Field>
           </div>
 
-          <Button onClick={() => void generate()} loading={submitting} block size="lg">
+          <Button data-tour="ai-generate" onClick={() => void generate()} loading={submitting} block size="lg">
             {activeAction === 'caption' ? '✍️ ساخت خودکار کپشن' : activeAction === 'rewrite' ? '✨ بازنویسی متن' : activeAction === 'hashtags' ? '#️⃣ استخراج هشتگ‌ها' : '📋 خلاصه‌سازی نکات کلیدی'}
           </Button>
         </Card>

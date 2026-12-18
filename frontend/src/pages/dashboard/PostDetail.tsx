@@ -258,7 +258,7 @@ export default function PostDetail() {
           <StatusBadge state={post.state} labels={POST_STATE_FA} />
           <Badge tone="brand">{faLabel(post.source, POST_SOURCE_FA)}</Badge>
           {cancellable && (
-            <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}>لغو پست</Button>
+            <Button data-tour="pd-cancel" variant="ghost" size="sm" onClick={() => setCancelOpen(true)}>لغو پست</Button>
           )}
         </div>
       </div>

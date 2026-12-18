@@ -316,6 +316,7 @@ export default function AdminBroadcast() {
           <ContentComposerTextarea rows={6} value={bodyFa} onChange={(e) => setBodyFa(e.target.value)} placeholder="متن پیام…" />
         </Field>
         <Button
+          data-tour="admbr-send"
           onClick={() => setConfirmOpen(true)}
           disabled={!ready}
           title={ready ? undefined : 'عنوان، متن و گیرندگان را کامل کنید.'}

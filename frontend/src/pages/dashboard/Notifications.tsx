@@ -79,7 +79,7 @@ export default function Notifications() {
           </p>
         </div>
         {unread > 0 && (
-          <Button variant="soft" loading={markingAll} onClick={() => void markAllRead()}>
+          <Button data-tour="ntf-readall" variant="soft" loading={markingAll} onClick={() => void markAllRead()}>
             خواندن همه
           </Button>
         )}

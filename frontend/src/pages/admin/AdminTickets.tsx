@@ -482,7 +482,7 @@ export default function AdminTickets() {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <Button variant="soft" onClick={openCategories}>دسته‌بندی‌ها</Button>
-          <Button onClick={openNewTicket}>+ تیکت جدید</Button>
+          <Button data-tour="admtk-new" onClick={openNewTicket}>+ تیکت جدید</Button>
         </div>
       </div>
 

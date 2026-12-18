@@ -51,6 +51,7 @@ const AdminSettingsGold = lazy(() => import('./pages/admin/AdminSettingsGold'));
 const AdminSettingsReferral = lazy(() => import('./pages/admin/AdminSettingsReferral'));
 const AdminSettingsSecurity = lazy(() => import('./pages/admin/AdminSettingsSecurity'));
 const AdminSettingsOfficialBots = lazy(() => import('./pages/admin/AdminSettingsOfficialBots'));
+const AdminChat = lazy(() => import('./pages/admin/AdminChat'));
 const PaymentResult = lazy(() => import('./pages/PaymentResult'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 
@@ -120,6 +121,7 @@ export function App() {
           <Route path="settings/referral" element={<AdminSettingsReferral />} />
           <Route path="settings/security" element={<AdminSettingsSecurity />} />
           <Route path="settings/official-bots" element={<AdminSettingsOfficialBots />} />
+          <Route path="chat" element={<AdminChat />} />
         </Route>
       </Routes>
     </Suspense>

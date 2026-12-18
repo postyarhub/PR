@@ -94,7 +94,7 @@ export default function AdminChannels() {
           <h2>کانال‌ها</h2>
           <p>همهٔ کانال‌های متصل کاربران در هر سه پلتفرم</p>
         </div>
-        <Button variant="soft" onClick={() => openRelease()}>آزادسازی از رجیستری</Button>
+        <Button data-tour="admch-release" variant="soft" onClick={() => openRelease()}>آزادسازی از رجیستری</Button>
       </div>
 
       <Card>
