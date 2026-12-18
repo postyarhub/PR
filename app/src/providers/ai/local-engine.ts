@@ -390,6 +390,26 @@ const CHAT_FAQ_KB: ReadonlyArray<{ keywords: string[]; answer: string }> = [
     answer: 'زیرمجموعه‌گیری: 🎁\nدر بخش «زیرمجموعه‌گیری» کد معرف و لینک دعوت اختصاصی‌ات را می‌بینی؛ آن را با دوستانت به اشتراک بگذار. با اولین خرید هر معرفی‌شده، پاداش به‌صورت خودکار به کیف پولت اضافه می‌شود و تاریخچهٔ جایزه‌ها در همان صفحه ثبت است.',
   },
   {
+    keywords: ['اعلان', 'اعلان خودکار', 'اطلاع‌رسانی', 'برودکست', 'broadcast', 'خبر', 'خودکار', 'قاعدهٔ اعلان'],
+    answer: 'اطلاع‌رسانی و اعلان‌ها: 📢\nدر پنل مدیریت بخش «اطلاع‌رسانی» می‌توانید به همهٔ کاربران، یک گروه کاربری، دارندگان یک پلن یا اعضای مشخص پیام بدهید؛ پیام داخل پیشخوان گیرنده نمایش داده می‌شود.\nجدید: بخش «قواعد اعلان خودکار» اجازه می‌دهد مثلاً ۱ یا ۲ روز قبل از اتمام اشتراک، پیام یادآوری تمدید به‌صورت خودکار در پیشخوان و کانال‌های متصل کاربر ارسال شود ✨',
+  },
+  {
+    keywords: ['تمدید', 'انقضا', 'پایان اشتراک', 'منقضی', 'تمدید کنم'],
+    answer: 'تمدید اشتراک: 🔄\nاز داشبورد، بخش «اشتراک و پلن‌ها» را باز کنید؛ پلن دلخواه را انتخاب و پرداخت را انجام دهید. روزهای باقی‌ماندهٔ اشتراک فعلی‌تان همان‌جا نمایش داده می‌شود و پیش از پایان هم یادآوری خودکار می‌گیرید. با تمدید پیش از انقضا، روزهای باقی‌مانده از بین نمی‌رود.',
+  },
+  {
+    keywords: ['گزارش', 'آمار', 'آنالیتیکس', 'analytics', 'بازدید'],
+    answer: 'گزارش جامع آمار: 📊\nصفحهٔ «آمار و گزارش» در داشبورد، ارسال‌های موفق/ناموفق، نرخ کلی موفقیت و عملکرد هر پلتفرم را نشان می‌دهد؛ بازهٔ زمانی را از فیلتر بالای صفحه عوض کنید. برای ارسال‌های ناموفق، علت کنار هر مورد ثبت شده است.',
+  },
+  {
+    keywords: ['تیکت', 'پشتیبانی انسانی', 'با آدم', 'مultiply'],
+    answer: 'تیکت پشتیبانی: 🎫\nاگر جواب من کافی نبود، از داشبورد بخش «پشتیبانی و تیکت‌ها» تیکت بزنید؛ همکاران ما در ساعات کاری پاسخ می‌دهند. پیام‌های این چت هم ثبت می‌شوند و در صندوق پشتیبانی دیده می‌شود.',
+  },
+  {
+    keywords: ['امنیت', 'رمز', 'ورود دو مرحله', 'عبور', 'پسورد'],
+    answer: 'امنیت حساب: 🔐\nاز «تنظیمات ← امنیت» می‌توانید رمز عبور را عوض کنید و ورود دو مرحله‌ای را فعال کنید. نشست‌های فعال‌تان هم همان‌جا فهرست و قابل خروج اجباری است.',
+  },
+  {
     keywords: ['ویدئو', 'ویدیو', 'کاور', 'حجم', 'رسانه', 'تصویر'],
     answer: 'قواعد رسانه در انتشار پست: 🖼\nحداکثر ۱۰ تصویر، هر فایل تا ۸ مگابایت و مجموع تا ۲۰ مگابایت؛ ویدئوی MP4 باید به‌تنهایی انتخاب شود.\nجدید: برای ویدئو می‌توانی «کاور» هم انتخاب کنی — تصویری دلخواه که به‌جای فریم اول، در تلگرام و بله به‌عنوان پیش‌نمایش ویدئو نمایش داده می‌شود ✨',
   },
@@ -433,22 +453,31 @@ function scoreChatEntry(tokens: string[], questions: string[], keywords: string[
   return score;
 }
 
-/** بهترین موضوع دانش — دانش سفارشی ادمین در اولویت، سپس پایگاه دانش پایه. */
-function matchChatTopic(
+/** فاز ۱۵: دو موضوع برتر — پاسخ اصلی + اشارهٔ هوشمند به موضوع دوم مرتبط. */
+function matchChatTopics(
   normalizedQuestion: string,
   customKb?: Array<{ questions: string[]; answer: string }>,
-): { answer: string; label: string } | null {
+): Array<{ answer: string; label: string }> {
   const tokens = chatQueryTokens(normalizedQuestion);
-  let best: { score: number; answer: string; label: string } | null = null;
+  const scored: Array<{ score: number; answer: string; label: string }> = [];
   for (const e of customKb ?? []) {
     const score = scoreChatEntry(tokens, e.questions, e.questions);
-    if (score >= 2 && score > (best?.score ?? 0)) best = { score, answer: e.answer, label: e.questions[0] ?? '' };
+    if (score >= 2) scored.push({ score, answer: e.answer, label: e.questions[0] ?? '' });
   }
   for (const entry of CHAT_FAQ_KB) {
     const score = scoreChatEntry(tokens, [], entry.keywords);
-    if (score >= 2 && score > (best?.score ?? 0)) best = { score, answer: entry.answer, label: entry.keywords[0] ?? '' };
+    if (score >= 2) scored.push({ score, answer: entry.answer, label: entry.keywords[0] ?? '' });
   }
-  return best ? { answer: best.answer, label: best.label } : null;
+  scored.sort((a, b) => b.score - a.score);
+  const seen = new Set<string>();
+  const top: Array<{ answer: string; label: string }> = [];
+  for (const s of scored) {
+    if (seen.has(s.label)) continue;
+    seen.add(s.label);
+    top.push({ answer: s.answer, label: s.label });
+    if (top.length >= 2) break;
+  }
+  return top;
 }
 
 /** فاز ۱۴: پاسخ‌گوی بومی پیشرفته — تطبیق نشانه‌ای با مترادف‌ها، دانش سفارشی ادمین،
@@ -464,15 +493,22 @@ function generateChatAnswer(
     const caption = generateCaption(question);
     return 'با کمال میل! 🙌 این یک پیش‌نویس حرفه‌ای برای درخواست توست — اگر نوع فعالیت یا لحن دلخواهت را هم بگویی، دقیق‌ترش می‌کنم:\n\n' + caption;
   }
-  const topic = matchChatTopic(normalized, opts?.kb);
-  if (topic) return topic.answer;
+  const topics = matchChatTopics(normalized, opts?.kb);
+  const main = topics[0] ?? null;
+  if (main) {
+    const second = topics.length > 1 ? topics[1] : null;
+    // فاز ۱۵: اگر دو موضوع مرتبط شد، پاسخ اصلی + اشارهٔ کوتاه به موضوع دوم
+    if (second) return `${main.answer}\n\n🔍 اگر منظورت «${second.label}» بود هم بگو تا همان را کامل توضیح بدهم.`;
+    return main.answer;
+  }
   // پیگیری زمینه‌ای: سؤال کوتاهِ مبهم («چطور؟»، «بیشتر توضیح بده») → گسترش آخرین موضوع بازِ گفتگو
   const isFollowUp = normalized.length <= 26 && /چطور|بیشتر|توضیح|ادامه|اون|همون|بگو/.test(normalized);
   if (isFollowUp && opts?.history?.length) {
     for (let i = opts.history.length - 1; i >= 0; i--) {
       const m = opts.history[i];
       if (!m || m.role !== 'VISITOR') continue;
-      const prev = matchChatTopic(normalizeFa(m.text), opts?.kb);
+      const prevList = matchChatTopics(normalizeFa(m.text), opts?.kb);
+      const prev = prevList.length > 0 ? prevList[0] : null;
       if (prev) return `${prev.answer}\n\n💡 اگر منظورت بخش دیگری بود، فقط اسمش را بگو تا دقیق توضیح بدهم 😊`;
     }
   }

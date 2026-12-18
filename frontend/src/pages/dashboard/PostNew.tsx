@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   api,
@@ -484,6 +484,14 @@ export default function PostNew() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
+  // فاز ۱۵: سقف حجم ویدئو از تنظیمات مدیر سایت (پیش‌فرض ۸ مگابایت)
+  const videoMaxMbRef = useRef(8);
+  useEffect(() => {
+    api.get<{ videoMaxMb?: number }>('/system/public-config')
+      .then((c) => { if (c?.videoMaxMb && c.videoMaxMb >= 1) videoMaxMbRef.current = c.videoMaxMb; })
+      .catch(() => undefined);
+  }, []);
+
   const onFilesPicked = async (files: File[]) => {
     if (files.length === 0) return;
     const MAX_MEDIA_COUNT = 10;
@@ -493,8 +501,15 @@ export default function PostNew() {
       toast.error('برای هر پست حداکثر ۱۰ تصویر قابل انتخاب است.');
       return;
     }
-    if (files.some((file) => file.size <= 0 || file.size > MAX_MEDIA_FILE_BYTES)) {
-      toast.error('حجم هر فایل باید بیشتر از صفر و حداکثر ۸ مگابایت باشد.');
+    const oversizedImage = files.find((file) => file.size <= 0 || (!file.type.startsWith('video/') && file.size > MAX_MEDIA_FILE_BYTES));
+    if (oversizedImage) {
+      toast.error('حجم هر تصویر باید بیشتر از صفر و حداکثر ۸ مگابایت باشد.');
+      return;
+    }
+    // فاز ۱۵: سقف ویدئو جدا و از تنظیمات مدیر سایت
+    const oversizedVideo = files.find((file) => file.type === 'video/mp4' && file.size > videoMaxMbRef.current * 1024 * 1024);
+    if (oversizedVideo) {
+      toast.error(`حجم ویدئو حداکثر ${videoMaxMbRef.current} مگابایت است (تنظیم مدیر سایت در «تنظیمات عمومی»).`);
       return;
     }
     const hasExistingVideo = mediaItems.some((item) => item.mime === 'video/mp4');

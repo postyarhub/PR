@@ -3,7 +3,7 @@ import { useAuth } from '../lib/auth';
 import { faDigits } from '../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* ویجت «چت آنلاین پشتیبانی سایت» — الهام از راهنمای توسعه‌دهندهٔ mu.chat: کنترل با JS سایت + رویدادها، — نسخهٔ ۶ (فاز ۱۴)                    */
+/* ویجت «چت آنلاین پشتیبانی سایت» — الهام از راهنمای توسعه‌دهندهٔ mu.chat: کنترل با JS سایت + رویدادها، — نسخهٔ ۷ (فاز ۱۵)                    */
 /*  الهام از ویجت‌های مدرن (mu.chat و مشابه‌ها):                        */
 /*  - کاملاً قابل شخصی‌سازی از پنل مدیریت: رنگ اصلی، سبک دکمه، جای دکمه،  */
 /*    فونت، سبک حباب‌ها، عنوان هدر، لوگو و حلقهٔ نبض                     */
@@ -59,6 +59,8 @@ interface ChatStatus {
   /** faz12: تنظیمات عمیق پشتیبانی. */
   offlineMessage?: string | null;
   suggestions?: string[] | null;
+  /** فاز ۱۵: پیکربندی حباب پیش‌دستانه از کنسول ادمین. */
+  proactive?: { enabled: boolean; delaySec: number; text: string } | null;
 }
 
 interface Who {
@@ -159,6 +161,8 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
   const [offlineSent, setOfflineSent] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const sessionRef = useRef<SessionRef | null>(loadRef());
+  // فاز ۱۵: پیکربندی حباب پیش‌دستانه از کنسول ادمین
+  const proactive = status?.proactive ?? null;
 
   // فاز ۱۳ — الهام از mu.chat (Developer Guide): کنترل ویجت با جاوااسکریپت سایت
   // و رویدادهای ready/open برای ردیابی تعامل؛ دکمه‌های سایت می‌توانند گفتگو را باز کنند.
@@ -178,14 +182,16 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
     };
   }, []);
 
-  // فاز ۱۳: حباب پیش‌دستانه — یک‌بار در هر بازدید، ۷ ثانیه پس از ورود
+  // فاز ۱۵: حباب پیش‌دستانهٔ قابل تنظیم (فعال/زمان از کنسول) — یک‌بار در هر بازدید
   useEffect(() => {
     let shown = false;
     try { shown = window.sessionStorage.getItem('postyar.chat.teaser') === '1'; } catch { /* ignore */ }
     if (shown) return;
-    const t = window.setTimeout(() => setTeaser(true), 7000);
+    if (proactive && proactive.enabled === false) return;
+    const delayMs = proactive && Number.isFinite(proactive.delaySec) && proactive.delaySec >= 2 ? proactive.delaySec * 1000 : 7000;
+    const t = window.setTimeout(() => setTeaser(true), delayMs);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [proactive]);
 
   const dismissTeaser = useCallback(() => {
     setTeaser(false);
@@ -584,7 +590,7 @@ export default function SupportChatWidget({ lifted = false }: { lifted?: boolean
             </button>
           </span>
           <span style={{ fontSize: 11.5, color: 'var(--text-2)', lineHeight: 1.9 }}>
-            {welcome}
+            {proactive?.text || welcome}
           </span>
           <button
             type="button"

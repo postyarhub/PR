@@ -6,6 +6,7 @@ import { enqueue } from '../queue/queues.js';
 import { emitEvent } from '../core/events.js';
 import { createLogger } from '../core/logger.js';
 import { createExpiryWarning } from '../modules/notifications/delivery.js';
+import { runRenewalRemindersTick } from '../modules/notifications/renewal-reminders.service.js';
 import { refreshPostAggregate } from '../core/post-aggregate.js';
 import { runGoldCheck } from '../modules/gold/gold.service.js';
 import { runDueCampaigns } from '../modules/wordpress/campaign.service.js';
@@ -36,6 +37,7 @@ export interface SchedulerTickResult {
   goldRuns: number;
   expiryChecks: number;
   campaignRuns: number;
+  renewalNotices: number;
 }
 
 export interface DeliveryRecoveryTickResult {
@@ -288,6 +290,15 @@ export async function runSchedulerTick(): Promise<SchedulerTickResult> {
     expiryChecks++;
   }
 
+  // فاز ۱۵: قواعد اعلان خودکار «نزدیک شدن به پایان اشتراک» — روزهای مانده + کانال‌های متصل + قالب ادمین (idempotent).
+  let renewalNotices = 0;
+  try {
+    const renewal = await runRenewalRemindersTick(now);
+    renewalNotices = renewal.notices;
+  } catch (err) {
+    log.warn({ err }, 'renewal_reminders_failed');
+  }
+
   // 5b) Lapsed subscriptions → EXPIRED + event.
   const lapsed = await db
     .select({ id: subscriptions.id, tenantId: subscriptions.tenantId })
@@ -317,5 +328,5 @@ export async function runSchedulerTick(): Promise<SchedulerTickResult> {
     log.warn({ err }, 'sweep_expired_sessions_failed');
   }
 
-  return { scheduledPosts, retries, goldRuns, expiryChecks, campaignRuns };
+  return { scheduledPosts, retries, goldRuns, expiryChecks, campaignRuns, renewalNotices };
 }

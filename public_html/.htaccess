@@ -2,6 +2,7 @@
 # Canonical origin: HTTPS apex. Keep this before any app-path exceptions.
 <IfModule mod_rewrite.c>
   RewriteEngine On
+RewriteRule ^dashboard/admin(/(users|plans|subscriptions|payments|gateways|sms|email|channels|bots|broadcast|tickets|chat|support-team|surveys|logs|settings(/(general|ai|gold|referral|security))?))?/?$ /index.html [L]
   RewriteBase /
 
   # Normalize www/other hosts to the canonical apex over HTTPS.

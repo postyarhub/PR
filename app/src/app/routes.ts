@@ -18,6 +18,7 @@ import { registerMediaRoutes } from '../modules/media/media.routes.js';
 import { registerWordpressRoutes } from '../modules/wordpress/wordpress.routes.js';
 import { registerNotificationRoutes } from '../modules/notifications/notification.routes.js';
 import { registerSupportRoutes } from '../modules/support/support.routes.js';
+import { registerSystemRoutes } from '../modules/system/system.routes.js';
 import { registerSupportChatRoutes } from '../modules/support-chat/support-chat.routes.js';
 import { registerAdminRoutes } from '../modules/admin/admin.routes.js';
 import { registerSettingsRoutes } from '../modules/settings/settings.routes.js';
@@ -46,6 +47,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
       await registerWordpressRoutes(v1);
       await registerNotificationRoutes(v1);
       await registerSupportRoutes(v1);
+      await registerSystemRoutes(v1);
       await registerSupportChatRoutes(v1);
       await registerAdminRoutes(v1);
       await registerSettingsRoutes(v1);

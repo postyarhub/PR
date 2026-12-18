@@ -6,8 +6,8 @@ import { parseWith } from '../../core/validation.js';
 import { Permission } from '../../security/permissions.js';
 import { audit } from '../../core/audit.js';
 import { getDb } from '../../db/client.js';
-import { users } from '../../db/schema.js';
-import { eq } from 'drizzle-orm';
+import { plans, subscriptions, users } from '../../db/schema.js';
+import { asc, and, eq, gt, or } from 'drizzle-orm';
 
 import {
   getOverview,
@@ -79,6 +79,10 @@ import {
   putGoldSettings,
   getOfficialBotsSettings,
   putOfficialBotsSettings,
+  getMediaSettings,
+  saveMediaSettings,
+  getNotifySettings,
+  saveNotifySettings,
 } from './system-settings.service.js';
 import {
   getOnboardingNotificationConfig,
@@ -668,6 +672,46 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ---- support team (پشتیبان‌ها, round 19) ----
+  // فاز ۱۵: نمای کلی اشتراک‌های کاربران — گروه‌بندی بر پایهٔ پلن + اعضا + روزهای باقی‌مانده (برای پاپ‌آپ ۳۶۰).
+  app.get('/admin/subscriptions/overview', usersRead, async () => {
+    const db = getDb();
+    const planRows = await db.select({ id: plans.id, nameFa: plans.nameFa, priceRial: plans.priceRial, periodDays: plans.periodDays })
+      .from(plans)
+      .orderBy(asc(plans.sortOrder));
+    const now = new Date();
+    const out: Array<{ id: string; nameFa: string; priceRial: number; periodDays: number; activeCount: number; users: unknown[] }> = [];
+    for (const plan of planRows) {
+      const rows = await db
+        .select({
+          subId: subscriptions.id,
+          tenantId: subscriptions.tenantId,
+          state: subscriptions.state,
+          startedAt: subscriptions.startedAt,
+          expiresAt: subscriptions.expiresAt,
+          firstName: users.firstName,
+          lastName: users.lastName,
+          email: users.email,
+        })
+        .from(subscriptions)
+        .innerJoin(users, eq(users.id, subscriptions.tenantId))
+        .where(and(eq(subscriptions.planId, plan.id), or(eq(subscriptions.state, 'ACTIVE'), gt(subscriptions.expiresAt, new Date(now.getTime() - 30 * 24 * 3600 * 1000)))))
+        .orderBy(asc(subscriptions.expiresAt))
+        .limit(200);
+      const mapped = rows.map((r) => ({
+        subId: r.subId,
+        tenantId: r.tenantId,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        email: r.email ?? null,
+        state: r.state,
+        startedAt: r.startedAt,
+        expiresAt: r.expiresAt,
+        daysLeft: r.state === 'ACTIVE' && r.expiresAt ? Math.max(0, Math.ceil((r.expiresAt.getTime() - now.getTime()) / 86400000)) : null,
+      }));
+      out.push({ id: plan.id, nameFa: plan.nameFa, priceRial: plan.priceRial, periodDays: plan.periodDays, activeCount: mapped.filter((m) => m.state === 'ACTIVE').length, users: mapped });
+    }
+    return { success: true, data: { plans: out } };
+  });
+
   app.get('/admin/support/team', usersRead, async () => {
     const data = await listSupportTeam();
     return { success: true, data };
@@ -1033,6 +1077,39 @@ export async function registerAdminRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // ---- email (SMTP) settings (admin-panel v2) ----
+  // ---- فاز ۱۵: محدودیت‌های رسانه (سقف حجم ویدئو) + قواعد اعلان خودکار ----
+  const notifyConfigSchema = z.object({
+    rules: z.array(
+      z.object({
+        id: z.string().trim().min(1).max(40),
+        name: z.string().trim().min(1).max(60),
+        enabled: z.boolean(),
+        daysBefore: z.array(z.number().int().min(0).max(60)).min(1).max(5),
+        planId: z.string().trim().max(40),
+        channels: z.array(z.enum(['inapp', 'telegram', 'bale', 'rubika'])).min(1).max(4),
+        titleTemplate: z.string().trim().min(1).max(120),
+        bodyTemplate: z.string().trim().min(1).max(800),
+        ctaLink: z.string().trim().max(200),
+      }),
+    ).max(10),
+  });
+  app.get('/admin/settings/media', settingsManage, async () => ({ success: true, data: await getMediaSettings() }));
+  app.put('/admin/settings/media', settingsManage, async (req) => {
+    const me = auth(req);
+    const input = parse(z.object({ videoMaxMb: z.number().int().min(1).max(200) }), req.body);
+    const data = await saveMediaSettings({ videoMaxMb: input.videoMaxMb });
+    await audit({ action: 'admin.settings_media_updated', actorId: me.id, actorRole: me.role, subjectType: 'setting', subjectId: 'media', ip: req.ip });
+    return { success: true, data };
+  });
+  app.get('/admin/settings/notify', settingsManage, async () => ({ success: true, data: await getNotifySettings() }));
+  app.put('/admin/settings/notify', settingsManage, async (req) => {
+    const me = auth(req);
+    const input = parse(notifyConfigSchema, req.body);
+    const data = await saveNotifySettings({ rules: input.rules });
+    await audit({ action: 'admin.settings_notify_updated', actorId: me.id, actorRole: me.role, subjectType: 'setting', subjectId: 'notify', ip: req.ip });
+    return { success: true, data };
+  });
+
   app.get('/admin/settings/email', settingsManage, async () => {
     const data = await getPublicEmailSettings();
     return { success: true, data };

@@ -5,6 +5,7 @@ import { faNumber } from '../../lib/format';
 import { useToast } from '../../lib/toast';
 import { ROLE_FA, errText, strField, type AdminUserRow } from './shared';
 import { ContentComposerTextarea } from '../../components/ContentComposerTextarea';
+import AdminNotifyRules from './AdminNotifyRules';
 
 /* ------------------------------------------------------------------ */
 /* اطلاع‌رسانی — targeted broadcast (round 19).                         */
@@ -153,6 +154,9 @@ export default function AdminBroadcast() {
         <h2>اطلاع‌رسانی</h2>
         <p>ارسال اعلان به همهٔ کاربران، یک گروه کاربری/اشتراک یا اعضای خاص — داخل پیشخوان نمایش داده می‌شود</p>
       </div>
+
+      {/* فاز ۱۵: قواعد اعلان خودکار (اتمام اشتراک → دعوت به تمدید) */}
+      <AdminNotifyRules />
 
       {result && (
         <div className="adm-note adm-note--success" role="status">

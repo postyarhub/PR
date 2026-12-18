@@ -333,6 +333,7 @@ export const ADMIN_SECTIONS: AdminSectionGroup[] = [
     group: 'مالی',
     items: [
       { to: '/dashboard/admin/plans', icon: 'subscription', label: 'اشتراک‌ها (پلن‌ها)', short: 'پلن‌ها' },
+      { to: '/dashboard/admin/subscriptions', icon: 'subscription', label: 'اشتراک کاربران', short: 'اشتراک‌ها' },
       { to: '/dashboard/admin/payments', icon: 'wallet', label: 'پرداخت‌ها', short: 'پرداخت‌ها' },
       { to: '/dashboard/admin/gateways', icon: 'woocommerce', label: 'درگاه پرداخت', short: 'درگاه' },
     ],

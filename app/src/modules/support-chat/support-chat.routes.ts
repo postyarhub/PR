@@ -1,17 +1,20 @@
 import { randomBytes } from 'crypto';
 import { ulid } from 'ulid';
-import { and, count, desc, eq, inArray } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { getDb } from '../../db/client.js';
-import { supportChatMessages, supportChatSessions, systemSettings } from '../../db/schema.js';
+import { supportChatMessages, supportChatSessions, systemSettings, users } from '../../db/schema.js';
 import { aiComplete } from '../../providers/ai/ai-providers.js';
 import { getAiSettings, resolveAiRuntimeOverride } from '../admin/system-settings.service.js';
 import { buildBrandContext } from '../ai/brand-profile.service.js';
 import { createLogger } from '../../core/logger.js';
 
 /* ------------------------------------------------------------------ */
-/* چت آنلاین پشتیبانی سایت — نسخهٔ ۵ (فاز ۱۴)                          */
+/* چت آنلاین پشتیبانی سایت — نسخهٔ ۶ (فاز ۱۵)                          */
+/*  + ساعات پاسخ‌گویی (وضعیت آنلاین خودکار) + حباب پیش‌دستانهٔ قابل تنظیم */
+/*  + پاسخ‌های آمادهٔ پشتیبان + انتخاب پشتیبان هنگام پاسخ (agentId)       */
+/*  + گزارش چت (آمار گفتگوها و پیام‌ها) + status عمومی امن (بدون افشای KB) */
 /*  + همهٔ توانایی‌های v4: شخصی‌سازی کامل ظاهر، fallback موتور بومی،     */
 /*    حافظهٔ برند، ساخت محتوا، لحن قابل تنظیم                            */
 /*  + جدید v5: انتخاب پرووایدر اختصاصی چت (دیپ‌سیک/ZAI/OpenAI/...)       */
@@ -63,6 +66,72 @@ function sanitizeKbEntries(raw: unknown): ChatKbEntry[] {
   return out;
 }
 
+/** فاز ۱۵: ساعات پاسخ‌گویی — وقتی فعال باشد، وضعیت آنلاین خودکار محاسبه می‌شود. */
+export interface ChatWorkingHours {
+  enabled: boolean;
+  from: string;
+  to: string;
+  days: number[];
+}
+
+function sanitizeWorkingHours(raw: unknown): ChatWorkingHours {
+  const w = (raw ?? {}) as Partial<ChatWorkingHours>;
+  const hhmm = (v: unknown, dflt: string) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v.trim()) ? v.trim() : dflt);
+  const days = Array.isArray(w.days)
+    ? [...new Set(w.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b)
+    : [0, 1, 2, 3, 4];
+  return { enabled: w.enabled === true, from: hhmm(w.from, '09:00'), to: hhmm(w.to, '21:00'), days };
+}
+
+/** فاز ۱۵: پیکربندی حباب پیش‌دستانهٔ ویجت (فعال/زمان/متن). */
+export interface ChatProactive {
+  enabled: boolean;
+  delaySec: number;
+  text: string;
+}
+
+function sanitizeProactive(raw: unknown): ChatProactive {
+  const p = (raw ?? {}) as Partial<ChatProactive>;
+  const delay = Number.isFinite(p.delaySec) ? Math.min(120, Math.max(2, Math.floor(p.delaySec as number))) : 7;
+  const text = typeof p.text === 'string' && p.text.trim() ? p.text.trim().slice(0, 140) : '';
+  return { enabled: p.enabled !== false, delaySec: delay, text };
+}
+
+/** فاز ۱۵: پاسخ‌های آمادهٔ پشتیبان — در صندوق گفتگو با یک کلیک درج می‌شوند. */
+export interface ChatCannedResponse {
+  id: string;
+  title: string;
+  text: string;
+}
+
+function sanitizeCanned(raw: unknown): ChatCannedResponse[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ChatCannedResponse[] = [];
+  for (const item of raw.slice(0, 20)) {
+    const e = (item ?? {}) as Partial<ChatCannedResponse>;
+    const title = typeof e.title === 'string' ? e.title.trim().slice(0, 40) : '';
+    const text = typeof e.text === 'string' ? e.text.trim().slice(0, 800) : '';
+    if (!title || !text) continue;
+    const id = typeof e.id === 'string' && e.id.trim() ? e.id.trim().slice(0, 40) : `cn-${out.length + 1}`;
+    out.push({ id, title, text });
+  }
+  return out;
+}
+
+/** فاز ۱۵: وضعیت آنلاین مؤثر — کلید دستی یا داخل ساعات پاسخ‌گویی. */
+function effectiveOnlineOf(s: SupportChatSettingsDoc, now = new Date()): boolean {
+  if (s.online) return true;
+  const w = s.workingHours;
+  if (!w.enabled) return false;
+  if (!w.days.includes(now.getDay())) return false;
+  const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const from = toMin(w.from);
+  const to = toMin(w.to);
+  if (to >= from) return mins >= from && mins <= to;
+  return mins >= from || mins <= to;
+}
+
 interface SupportChatSettingsDoc {
   online: boolean;
   aiEnabled: boolean;
@@ -77,6 +146,12 @@ interface SupportChatSettingsDoc {
   aiModel: string;
   /** فاز ۱۴: پایگاه دانش سفارشی ادمین — به پرامپت AI و موتور بومی تزریق می‌شود. */
   kbEntries: ChatKbEntry[];
+  /** فاز ۱۵: ساعات پاسخ‌گویی برای وضعیت آنلاین خودکار. */
+  workingHours: ChatWorkingHours;
+  /** فاز ۱۵: پیکربندی حباب پیش‌دستانهٔ ویجت. */
+  proactive: ChatProactive;
+  /** فاز ۱۵: پاسخ‌های آمادهٔ پشتیبان. */
+  cannedResponses: ChatCannedResponse[];
 }
 
 const DEFAULT_APPEARANCE: ChatAppearance = {
@@ -106,6 +181,9 @@ const DEFAULT_CHAT_SETTINGS: SupportChatSettingsDoc = {
   aiProvider: '',
   aiModel: '',
   kbEntries: [],
+  workingHours: { enabled: false, from: '09:00', to: '21:00', days: [0, 1, 2, 3, 4] },
+  proactive: { enabled: true, delaySec: 7, text: '' },
+  cannedResponses: [],
 };
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -202,6 +280,9 @@ const chatSettingsSchema = z.object({
       answer: z.string().trim().min(1).max(1500),
     }),
   ).max(30).optional(),
+  workingHours: z.unknown().optional(),
+  proactive: z.unknown().optional(),
+  cannedResponses: z.unknown().optional(),
 });
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -233,6 +314,9 @@ async function readChatSettings(): Promise<SupportChatSettingsDoc> {
     aiProvider: typeof doc?.aiProvider === 'string' ? doc.aiProvider.trim().toLowerCase().slice(0, 40) : '',
     aiModel: typeof doc?.aiModel === 'string' ? doc.aiModel.trim().slice(0, 80) : '',
     kbEntries: sanitizeKbEntries(doc?.kbEntries),
+    workingHours: sanitizeWorkingHours(doc?.workingHours),
+    proactive: sanitizeProactive(doc?.proactive),
+    cannedResponses: sanitizeCanned(doc?.cannedResponses),
   };
 }
 
@@ -245,6 +329,9 @@ async function writeChatSettings(patch: Partial<SupportChatSettingsDoc>): Promis
     aiProvider: patch.aiProvider !== undefined ? patch.aiProvider.trim().toLowerCase().slice(0, 40) : cur.aiProvider,
     aiModel: patch.aiModel !== undefined ? patch.aiModel.trim().slice(0, 80) : cur.aiModel,
     kbEntries: patch.kbEntries !== undefined ? sanitizeKbEntries(patch.kbEntries) : cur.kbEntries,
+    workingHours: patch.workingHours !== undefined ? sanitizeWorkingHours(patch.workingHours) : cur.workingHours,
+    proactive: patch.proactive !== undefined ? sanitizeProactive(patch.proactive) : cur.proactive,
+    cannedResponses: patch.cannedResponses !== undefined ? sanitizeCanned(patch.cannedResponses) : cur.cannedResponses,
   };
   await getDb()
     .insert(systemSettings)
@@ -389,10 +476,23 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
   app.get('/support-chat/status', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req: FastifyRequest) => {
     const settings = await readChatSettings();
     const user = req.user ?? null;
+    // فاز ۱۵: شکل عمومی امن — پاسخ‌های آماده/دانش سفارشی/ساعات کاری کامل به عمومی افشا نمی‌شوند.
     return {
       success: true,
       data: {
-        ...settings,
+        online: effectiveOnlineOf(settings),
+        manualOnline: settings.online,
+        workingHoursActive: settings.workingHours.enabled,
+        aiEnabled: settings.aiEnabled,
+        welcome: settings.welcome,
+        offlineMessage: settings.offlineMessage,
+        suggestions: settings.suggestions,
+        appearance: { ...settings.appearance },
+        proactive: { ...settings.proactive, text: settings.proactive.text || settings.welcome },
+        aiTone: settings.aiTone,
+        aiProvider: settings.aiProvider,
+        aiModel: settings.aiModel,
+        kbCount: settings.kbEntries.length,
         authenticated: !!user,
         displayName: user ? `${user.firstName} ${user.lastName}`.trim() || user.email : null,
       },
@@ -471,6 +571,37 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     return { success: true, data: await readChatSettings() };
   });
 
+  // فاز ۱۵: گزارش چت — جمع کل + هفت روز اخیر (برای بخش «پشتیبان‌ها و گزارش» کنسول).
+  app.get('/admin/support-chat/stats', access, async () => {
+    const db = getDb();
+    const [sessionsTotal] = await db.select({ value: count() }).from(supportChatSessions);
+    const [messagesTotal] = await db.select({ value: count() }).from(supportChatMessages);
+    const [aiMessages] = await db.select({ value: count() }).from(supportChatMessages).where(eq(supportChatMessages.role, 'AI'));
+    const [agentMessages] = await db.select({ value: count() }).from(supportChatMessages).where(eq(supportChatMessages.role, 'AGENT'));
+    const rows = await db
+      .select({
+        day: sql<string>`DATE(${supportChatMessages.createdAt})`,
+        messages: count(),
+      })
+      .from(supportChatMessages)
+      .where(sql`${supportChatMessages.createdAt} >= (UTC_TIMESTAMP() - INTERVAL 7 DAY)`)
+      .groupBy(sql`DATE(${supportChatMessages.createdAt})`)
+      .orderBy(sql`DATE(${supportChatMessages.createdAt})`);
+    const [sessionsToday] = await db.select({ value: count() }).from(supportChatSessions)
+      .where(sql`DATE(${supportChatSessions.createdAt}) = UTC_DATE()`);
+    return {
+      success: true,
+      data: {
+        sessionsTotal: sessionsTotal?.value ?? 0,
+        sessionsToday: sessionsToday?.value ?? 0,
+        messagesTotal: messagesTotal?.value ?? 0,
+        aiMessages: aiMessages?.value ?? 0,
+        agentMessages: agentMessages?.value ?? 0,
+        last7Days: rows.map((r) => ({ day: String(r.day), messages: r.messages })),
+      },
+    };
+  });
+
   app.patch('/admin/support-chat/settings', access, async (req: FastifyRequest, reply: FastifyReply) => {
     const parsed = chatSettingsSchema.safeParse(req.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'VALIDATION_ERROR', 'تنظیمات چت معتبر نیست.');
@@ -485,6 +616,9 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
     if (parsed.data.aiProvider !== undefined) patch.aiProvider = parsed.data.aiProvider;
     if (parsed.data.aiModel !== undefined) patch.aiModel = parsed.data.aiModel;
     if (parsed.data.kbEntries !== undefined) patch.kbEntries = parsed.data.kbEntries;
+    if (parsed.data.workingHours !== undefined) patch.workingHours = parsed.data.workingHours as ChatWorkingHours;
+    if (parsed.data.proactive !== undefined) patch.proactive = parsed.data.proactive as ChatProactive;
+    if (parsed.data.cannedResponses !== undefined) patch.cannedResponses = parsed.data.cannedResponses as ChatCannedResponse[];
     return { success: true, data: await writeChatSettings(patch) };
   });
 
@@ -534,13 +668,24 @@ export async function registerSupportChatRoutes(app: FastifyInstance): Promise<v
   app.post('/admin/support-chat/:id/reply', { ...access, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req: FastifyRequest, reply: FastifyReply) => {
     const id = String((req.params as Record<string, string>).id ?? '');
     if (!ulidSchema.safeParse(id).success) return sendError(reply, 400, 'VALIDATION_ERROR', 'شناسهٔ گفتگو معتبر نیست.');
-    const parsed = z.object({ text: z.string().trim().min(1).max(1500) }).safeParse(req.body ?? {});
+    const parsed = z.object({
+      text: z.string().trim().min(1).max(1500),
+      /** فاز ۱۵: انتخاب پشتیبان از تیم پشتیبانی — خالی = کاربر جاریِ ادمین. */
+      agentId: z.string().trim().max(40).optional(),
+    }).safeParse(req.body ?? {});
     if (!parsed.success) return sendError(reply, 400, 'VALIDATION_ERROR', 'متن پاسخ بین ۱ تا ۱۵۰۰ نویسه لازم است.');
     const session = (await getDb().select({ id: supportChatSessions.id }).from(supportChatSessions)
       .where(eq(supportChatSessions.id, id)).limit(1))[0];
     if (!session) return sendError(reply, 404, 'SESSION_NOT_FOUND', 'گفتگو یافت نشد.');
+    // فاز ۱۵: اگر پشتیبانِ مشخصی انتخاب شده باشد، پاسخ به نام او ثبت می‌شود.
+    let agentName: string | null = null;
     const agent = req.user ?? null;
-    const agentName = agent ? `${agent.firstName} ${agent.lastName}`.trim() || agent.email : null;
+    if (parsed.data.agentId) {
+      const picked = (await getDb().select({ firstName: users.firstName, lastName: users.lastName, email: users.email })
+        .from(users).where(eq(users.id, parsed.data.agentId)).limit(1))[0];
+      agentName = picked ? `${picked.firstName} ${picked.lastName}`.trim() || picked.email : null;
+    }
+    if (!agentName) agentName = agent ? `${agent.firstName} ${agent.lastName}`.trim() || agent.email : null;
     const msgId = ulid();
     await getDb().insert(supportChatMessages).values({ id: msgId, sessionId: id, role: 'AGENT', text: parsed.data.text, agentName });
     await getDb().update(supportChatSessions).set({ lastMessageAt: new Date() }).where(eq(supportChatSessions.id, id));

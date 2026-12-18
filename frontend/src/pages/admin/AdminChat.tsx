@@ -5,10 +5,10 @@ import { api } from '../../lib/api';
 import { faDateTime, faDateLong, faDigits } from '../../lib/format';
 
 /* ------------------------------------------------------------------ */
-/* کنسول «چت پشتیبانی سایت» — نسخهٔ ۵ (فاز ۱۴) — به سبک سرویس‌های       */
+/* کنسول «چت پشتیبانی سایت» — نسخهٔ ۶ (فاز ۱۵) — به سبک سرویس‌های       */
 /*  حرفه‌ای چت آنلاین (mu.chat و مشابه‌ها):                             */
-/*  پنج بخش: گفتگوهای زنده / عمومی / ظاهر و برند / پاسخ‌گوی هوشمند /    */
-/*  پایگاه دانش                                                        */
+/*  شش بخش: گفتگوهای زنده / عمومی / ظاهر و برند / پاسخ‌گوی هوشمند /     */
+/*  پایگاه دانش / پشتیبان‌ها و گزارش                                   */
 /*  + انتخاب موتور هوش مصنوعی اختصاصی چت (دیپ‌سیک، ZAI، OpenAI، ...)    */
 /*    با وضعیت کلید هر سرویس‌دهنده + مدل دلخواه                        */
 /*  + ادیتور کامل پایگاه دانش سفارشی (سؤال‌ها + پاسخ مستند)             */
@@ -66,6 +66,9 @@ interface ChatSettings {
   aiProvider: string;
   aiModel: string;
   kbEntries: ChatKbEntry[];
+  workingHours: ChatWorkingHours;
+  proactive: ChatProactive;
+  cannedResponses: ChatCannedResponse[];
 }
 
 interface AiProviderRow {
@@ -115,11 +118,27 @@ const AI_TONE_DESC: Record<ChatSettings['aiTone'], string> = {
 
 const SECTION_FA: Record<string, { title: string; icon: string; desc: string }> = {
   inbox: { title: 'گفتگوهای زنده', icon: '💬', desc: 'صندوق گفتگوها و پاسخ انسانی پشتیبان' },
-  general: { title: 'تنظیمات عمومی', icon: '⚙️', desc: 'وضعیت آنلاین، خوش‌آمد و پیام‌های پیشنهادی' },
+  general: { title: 'تنظیمات عمومی', icon: '⚙️', desc: 'وضعیت آنلاین، ساعات کاری، خوش‌آمد و پیشنهادها' },
   appearance: { title: 'ظاهر و برند', icon: '🎨', desc: 'رنگ، دکمه شناور، فونت و پیش‌نمایش زنده' },
-  ai: { title: 'پاسخ‌گوی هوشمند', icon: '🤖', desc: 'موتور هوش مصنوعی، لحن و شخصیت ربات' },
+  ai: { title: 'پاسخ‌گوی هوشمند', icon: '🤖', desc: 'موتور هوش مصنوعی، لحن، حباب پیش‌دستانه و پاسخ‌های آماده' },
   kb: { title: 'پایگاه دانش', icon: '📚', desc: 'دانش سفارشی شما — پاسخ قطعی برای سؤال‌های مشخص' },
+  team: { title: 'پشتیبان‌ها و گزارش', icon: '📊', desc: 'تیم پشتیبانی و آمار کامل گفتگوها' },
 };
+
+const WEEKDAYS_FA = ['یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه'];
+
+interface ChatWorkingHours { enabled: boolean; from: string; to: string; days: number[] }
+interface ChatProactive { enabled: boolean; delaySec: number; text: string }
+interface ChatCannedResponse { id: string; title: string; text: string }
+interface ChatStats {
+  sessionsTotal: number;
+  sessionsToday: number;
+  messagesTotal: number;
+  aiMessages: number;
+  agentMessages: number;
+  last7Days: Array<{ day: string; messages: number }>;
+}
+interface TeamMemberLite { id: string; firstName?: string | null; lastName?: string | null; email?: string | null; status?: string | null }
 
 const bubbleFor = (role: ChatMsg['role']): { alignSelf: string; background: string; color: string } =>
   role === 'VISITOR'
@@ -128,7 +147,7 @@ const bubbleFor = (role: ChatMsg['role']): { alignSelf: string; background: stri
 
 export default function AdminChat() {
   const [loading, setLoading] = useState(true);
-  const [section, setSection] = useState<'inbox' | 'general' | 'appearance' | 'ai' | 'kb'>('general');
+  const [section, setSection] = useState<'inbox' | 'general' | 'appearance' | 'ai' | 'kb' | 'team'>('general');
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [welcomeInput, setWelcomeInput] = useState('');
   const [appearance, setAppearance] = useState<ChatAppearance>(DEFAULT_APPEARANCE);
@@ -142,6 +161,15 @@ export default function AdminChat() {
   const [kbQuestions, setKbQuestions] = useState('');
   const [kbAnswer, setKbAnswer] = useState('');
   const [kbError, setKbError] = useState('');
+  const [workingHours, setWorkingHours] = useState<ChatWorkingHours>({ enabled: false, from: '09:00', to: '21:00', days: [0, 1, 2, 3, 4] });
+  const [proactive, setProactive] = useState<ChatProactive>({ enabled: true, delaySec: 7, text: '' });
+  const [canned, setCanned] = useState<ChatCannedResponse[]>([]);
+  const [cannedTitle, setCannedTitle] = useState('');
+  const [cannedText, setCannedText] = useState('');
+  const [cannedEditingId, setCannedEditingId] = useState<string | null>(null);
+  const [team, setTeam] = useState<TeamMemberLite[]>([]);
+  const [agentId, setAgentId] = useState('');
+  const [stats, setStats] = useState<ChatStats | null>(null);
   const [sessions, setSessions] = useState<ChatSessionRow[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [thread, setThread] = useState<ChatMsg[]>([]);
@@ -166,6 +194,9 @@ export default function AdminChat() {
       setAiProvider(s.aiProvider ?? '');
       setAiModel(s.aiModel ?? '');
       setKbEntries(s.kbEntries ?? []);
+      setWorkingHours(s.workingHours ?? { enabled: false, from: '09:00', to: '21:00', days: [0, 1, 2, 3, 4] });
+      setProactive(s.proactive ?? { enabled: true, delaySec: 7, text: '' });
+      setCanned(s.cannedResponses ?? []);
     } catch (err) {
       setSettingsError(err instanceof Error ? err.message : 'بارگیری تنظیمات ناموفق بود.');
     }
@@ -182,6 +213,18 @@ export default function AdminChat() {
       setDefaultProvider(ai.defaultProvider || 'local');
     } catch {
       setAiProviders([]);
+    }
+    try {
+      const t = await api.get<{ items?: TeamMemberLite[] }>('/admin/support/team');
+      setTeam(Array.isArray(t.items) ? t.items : Array.isArray(t) ? (t as unknown as TeamMemberLite[]) : []);
+    } catch {
+      setTeam([]);
+    }
+    try {
+      const st = await api.get<ChatStats>('/admin/support-chat/stats');
+      setStats(st);
+    } catch {
+      setStats(null);
     }
     setLoading(false);
   }, []);
@@ -208,7 +251,7 @@ export default function AdminChat() {
     setSending(true);
     setThreadError('');
     try {
-      const r = await api.post<{ reply: ChatMsg }>(`/admin/support-chat/${selected}/reply`, { text: t });
+      const r = await api.post<{ reply: ChatMsg }>(`/admin/support-chat/${selected}/reply`, { text: t, ...(agentId ? { agentId } : {}) });
       setThread((m) => [...m, r.reply]);
       setReply('');
     } catch (err) {
@@ -216,7 +259,7 @@ export default function AdminChat() {
     } finally {
       setSending(false);
     }
-  }, [reply, selected]);
+  }, [reply, selected, agentId]);
 
   const saveSettings = useCallback(async () => {
     if (!settings) return;
@@ -236,6 +279,9 @@ export default function AdminChat() {
         aiProvider,
         aiModel: aiModel.trim(),
         kbEntries,
+        workingHours,
+        proactive,
+        cannedResponses: canned,
       });
       setSettings(s);
       setAppearance({ ...DEFAULT_APPEARANCE, ...(s.appearance ?? {}) });
@@ -243,6 +289,9 @@ export default function AdminChat() {
       setAiProvider(s.aiProvider ?? '');
       setAiModel(s.aiModel ?? '');
       setKbEntries(s.kbEntries ?? []);
+      setWorkingHours(s.workingHours ?? workingHours);
+      setProactive(s.proactive ?? proactive);
+      setCanned(s.cannedResponses ?? canned);
       setSettingsSaved(true);
       window.setTimeout(() => setSettingsSaved(false), 3500);
     } catch (err) {
@@ -250,7 +299,7 @@ export default function AdminChat() {
     } finally {
       setSavingSettings(false);
     }
-  }, [settings, welcomeInput, appearance, suggestionInputs, aiProvider, aiModel, kbEntries]);
+  }, [settings, welcomeInput, appearance, suggestionInputs, aiProvider, aiModel, kbEntries, workingHours, proactive, canned]);
 
   const submitKbEntry = useCallback(() => {
     const questions = kbQuestions.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 6);
@@ -289,6 +338,20 @@ export default function AdminChat() {
     setKbAnswer('');
     setKbError('');
   }, []);
+
+  const submitCanned = useCallback(() => {
+    const title = cannedTitle.trim();
+    const text = cannedText.trim();
+    if (!title || !text) return;
+    setCanned((list) => {
+      if (cannedEditingId) return list.map((e) => (e.id === cannedEditingId ? { ...e, title, text } : e));
+      if (list.length >= 20) return list;
+      return [...list, { id: `cn-${Date.now()}`, title, text }];
+    });
+    setCannedEditingId(null);
+    setCannedTitle('');
+    setCannedText('');
+  }, [cannedTitle, cannedText, cannedEditingId]);
 
   if (loading) return <PageLoading />;
 
@@ -443,6 +506,42 @@ export default function AdminChat() {
                     </div>
                     <span style={{ fontSize: 11, color: 'var(--text-3)', fontWeight: 550 }}>این پیشنهادها به‌صورت چیپ کلیک‌شدنی زیر پاسخ‌های دستیار هم نمایش داده می‌شوند.</span>
                   </div>
+                  <div style={{ ...cardBox, marginTop: 4 }}>
+                    <strong style={{ fontSize: 12.5 }}>🕒 ساعات پاسخ‌گویی (وضعیت آنلاین خودکار)</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Toggle checked={workingHours.enabled} onChange={(v) => setWorkingHours({ ...workingHours, enabled: v })} label="ساعات پاسخ‌گویی" />
+                      <span style={{ fontSize: 12, color: 'var(--text-2)' }}>فعال: وقتی پشتیبان آنلاین نیست ولی داخل ساعات کاری هستیم، ویجت «آنلاین» نشان داده می‌شود و دستیار پاسخ می‌دهد.</span>
+                    </div>
+                    {workingHours.enabled && (
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 4 }}>
+                          از ساعت
+                          <input type="time" value={workingHours.from} onChange={(e) => setWorkingHours({ ...workingHours, from: e.target.value })} aria-label="شروع ساعات پاسخ‌گویی" style={inputStyle} />
+                        </label>
+                        <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 4 }}>
+                          تا ساعت
+                          <input type="time" value={workingHours.to} onChange={(e) => setWorkingHours({ ...workingHours, to: e.target.value })} aria-label="پایان ساعات پاسخ‌گویی" style={inputStyle} />
+                        </label>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {WEEKDAYS_FA.map((d, i) => (
+                            <button
+                              key={d}
+                              type="button"
+                              onClick={() => setWorkingHours((w) => ({ ...w, days: w.days.includes(i) ? w.days.filter((x) => x !== i) : [...w.days, i].sort((x, y) => x - y) }))}
+                              style={{
+                                fontSize: 10.5, fontWeight: 800, borderRadius: 999, padding: '4px 10px', cursor: 'pointer', fontFamily: 'inherit',
+                                border: '1px solid ' + (workingHours.days.includes(i) ? 'var(--brand)' : 'var(--border)'),
+                                background: workingHours.days.includes(i) ? 'var(--brand-soft)' : 'transparent',
+                                color: workingHours.days.includes(i) ? 'var(--brand)' : 'var(--text-2)',
+                              }}
+                            >
+                              {d}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* ============ ظاهر و برند ============ */}
@@ -578,7 +677,50 @@ export default function AdminChat() {
                 <div style={{ display: section === 'ai' ? 'grid' : 'none', gap: 14 }}>
                   <div style={secHead}>
                     <strong style={{ fontSize: 14.5 }}>🤖 پاسخ‌گوی هوشمند</strong>
-                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>موتور هوش مصنوعی، مدل، لحن و شخصیت ربات</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>موتور هوش مصنوعی، مدل، لحن، حباب پیش‌دستانه و پاسخ‌های آماده</span>
+                  </div>
+                  <div style={{ ...cardBox, border: '1px dashed color-mix(in srgb, var(--brand) 35%, var(--border))' }}>
+                    <strong style={{ fontSize: 12.5 }}>💬 حباب پیش‌دستانه (Invitation Bubble)</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Toggle checked={proactive.enabled} onChange={(v) => setProactive({ ...proactive, enabled: v })} label="حباب پیش‌دستانه" />
+                      <span style={{ fontSize: 12, color: 'var(--text-2)' }}>پس از ورود بازدیدکننده به سایت، یک حباب دعوت به گفتگو نشان داده می‌شود (یک‌بار در هر بازدید).</span>
+                    </div>
+                    {proactive.enabled && (
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 4 }}>
+                          تأخیر نمایش (ثانیه — بین ۲ تا ۱۲۰)
+                          <input type="number" min={2} max={120} value={proactive.delaySec} onChange={(e) => setProactive({ ...proactive, delaySec: Number(e.target.value) || 7 })} aria-label="تأخیر حباب پیش‌دستانه" style={inputStyle} />
+                        </label>
+                        <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 4, flex: 1, minWidth: 240 }}>
+                          متن حباب (خالی = پیام خوش‌آمد)
+                          <input value={proactive.text} onChange={(e) => setProactive({ ...proactive, text: e.target.value })} maxLength={140} placeholder="مثلاً: سلام! سوالی دارید؟ من همین‌جام 😊" aria-label="متن حباب پیش‌دستانه" style={inputStyle} />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                  <div style={{ ...cardBox, border: '1px dashed color-mix(in srgb, var(--brand) 35%, var(--border))' }}>
+                    <strong style={{ fontSize: 12.5 }}>⚡ پاسخ‌های آمادهٔ پشتیبان ({faDigits(canned.length)}/۲۰)</strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>در صندوق گفتگوها، با یک کلیک زیر کادر پاسخ درج می‌شوند.</span>
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      <input value={cannedTitle} onChange={(e) => setCannedTitle(e.target.value)} maxLength={40} placeholder="عنوان کوتاه (مثلاً: راهنمای اتصال کانال)" aria-label="عنوان پاسخ آماده" style={inputStyle} />
+                      <textarea value={cannedText} onChange={(e) => setCannedText(e.target.value)} rows={2} maxLength={800} placeholder="متن پاسخ آماده…" aria-label="متن پاسخ آماده" style={{ ...inputStyle, resize: 'vertical' }} />
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <Button size="sm" onClick={submitCanned}>{cannedEditingId ? 'به‌روزرسانی' : 'افزودن'}</Button>
+                        {cannedEditingId && <Button size="sm" variant="ghost" onClick={() => { setCannedEditingId(null); setCannedTitle(''); setCannedText(''); }}>لغو</Button>}
+                      </div>
+                    </div>
+                    {canned.length > 0 && (
+                      <div style={{ display: 'grid', gap: 6 }}>
+                        {canned.map((c) => (
+                          <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, padding: '7px 10px' }}>
+                            <span style={{ fontSize: 11.5, fontWeight: 800 }}>{c.title}</span>
+                            <span style={{ fontSize: 11, color: 'var(--text-2)', flex: 1, minWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.text}</span>
+                            <Button size="sm" variant="soft" onClick={() => { setCannedEditingId(c.id); setCannedTitle(c.title); setCannedText(c.text); }}>ویرایش</Button>
+                            <Button size="sm" variant="ghost" onClick={() => setCanned((list) => list.filter((x) => x.id !== c.id))}>حذف</Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div style={{ ...cardBox, border: '1px solid color-mix(in srgb, var(--brand) 30%, var(--border))' }}>
                     <label style={labelStyle}>
@@ -694,6 +836,64 @@ export default function AdminChat() {
                   )}
                 </div>
 
+                {/* ============ پشتیبان‌ها و گزارش ============ */}
+                <div style={{ display: section === 'team' ? 'grid' : 'none', gap: 14 }}>
+                  <div style={secHead}>
+                    <strong style={{ fontSize: 14.5 }}>📊 پشتیبان‌ها و گزارش گفتگو</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-2)' }}>آمار کامل چت و مدیریت تیم پشتیبانی</span>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                    {[
+                      { label: 'کل گفتگوها', value: stats ? faDigits(stats.sessionsTotal) : '—', icon: '💬' },
+                      { label: 'گفتگوهای امروز', value: stats ? faDigits(stats.sessionsToday) : '—', icon: '📅' },
+                      { label: 'کل پیام‌ها', value: stats ? faDigits(stats.messagesTotal) : '—', icon: '✉️' },
+                      { label: 'پاسخ‌های دستیار', value: stats ? faDigits(stats.aiMessages) : '—', icon: '🤖' },
+                      { label: 'پاسخ‌های پشتیبان', value: stats ? faDigits(stats.agentMessages) : '—', icon: '🙋' },
+                    ].map((k) => (
+                      <div key={k.label} style={{ ...cardBox, alignItems: 'center', textAlign: 'center' }}>
+                        <span aria-hidden="true" style={{ fontSize: 18 }}>{k.icon}</span>
+                        <span style={{ fontSize: 17, fontWeight: 900 }}>{k.value}</span>
+                        <span style={{ fontSize: 11, color: 'var(--text-2)' }}>{k.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div style={cardBox}>
+                    <strong style={{ fontSize: 12.5 }}>پیام‌های ۷ روز اخیر</strong>
+                    {stats && stats.last7Days.length > 0 ? (
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end', height: 90, flexWrap: 'wrap' }}>
+                        {stats.last7Days.map((d) => {
+                          const max = Math.max(...stats.last7Days.map((x) => x.messages), 1);
+                          return (
+                            <div key={d.day} style={{ display: 'grid', gap: 3, justifyItems: 'center', minWidth: 42 }}>
+                              <div style={{ width: 26, height: Math.max(6, Math.round((d.messages / max) * 64)), background: 'var(--brand)', borderRadius: 6, opacity: 0.85 }} title={`${d.day}: ${d.messages}`} />
+                              <span style={{ fontSize: 9.5, color: 'var(--text-3)' }} dir="ltr">{d.day.slice(5)}</span>
+                              <span style={{ fontSize: 10, fontWeight: 800 }}>{faDigits(d.messages)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: 12, color: 'var(--text-2)' }}>هنوز پیامی ثبت نشده است.</span>
+                    )}
+                  </div>
+                  <div style={cardBox}>
+                    <strong style={{ fontSize: 12.5 }}>تیم پشتیبانی ({faDigits(team.length)} عضو)</strong>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-2)' }}>در صندوق گفتگو می‌توانید پاسخ را به‌عنوان هر عضو تیم ثبت کنید.</span>
+                    {team.length === 0 ? (
+                      <span style={{ fontSize: 12, color: 'var(--text-2)' }}>عضوی ثبت نشده است.</span>
+                    ) : (
+                      team.map((m) => (
+                        <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                          <span style={{ fontWeight: 800 }}>{`${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || m.email || m.id}</span>
+                          {m.email && <span style={{ color: 'var(--text-3)' }} dir="ltr">{m.email}</span>}
+                          {m.status && <span style={{ fontSize: 10, fontWeight: 800, borderRadius: 999, padding: '2px 8px', background: 'var(--brand-soft)', color: 'var(--brand)' }}>{m.status}</span>}
+                        </div>
+                      ))
+                    )}
+                    <a href="/dashboard/admin/support-team" style={{ fontSize: 12, fontWeight: 800, color: 'var(--brand)', textDecoration: 'none' }}>→ مدیریت کامل تیم پشتیبانی (افزودن/ویرایش عضو)</a>
+                  </div>
+                </div>
+
                 {saveFooter}
               </div>
             </div>
@@ -764,6 +964,32 @@ export default function AdminChat() {
                   </div>
                 ))}
               </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 4 }}>
+                  پاسخ به‌عنوان پشتیبان
+                  <select value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="انتخاب پشتیبان" style={{ borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text)', padding: '7px 10px', fontSize: 12, fontFamily: 'inherit' }}>
+                    <option value="">خودم (کاربر جاری)</option>
+                    {team.filter((m) => (m.status ?? '') !== 'DISABLED').map((m) => (
+                      <option key={m.id} value={m.id}>{`${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || m.email || m.id}</option>
+                    ))}
+                  </select>
+                </label>
+                <span style={{ fontSize: 11, color: 'var(--text-3)' }}>برای ساخت یا ویرایش اعضای تیم از بخش «تیم پشتیبانی» استفاده کنید.</span>
+              </div>
+              {canned.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {canned.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setReply(c.text)}
+                      style={{ fontSize: 10.5, fontWeight: 700, borderRadius: 999, padding: '5px 11px', cursor: 'pointer', fontFamily: 'inherit', border: '1px solid var(--border)', background: 'var(--brand-soft)', color: 'var(--brand)' }}
+                    >
+                      {c.title}
+                    </button>
+                  ))}
+                </div>
+              )}
               <form
                 onSubmit={(e) => { e.preventDefault(); void sendReply(); }}
                 style={{ display: 'flex', gap: 8, alignItems: 'center' }}
@@ -785,4 +1011,3 @@ export default function AdminChat() {
     </div>
   );
 }
-

@@ -788,8 +788,18 @@ export default function Analytics() {
           <div className="analytics-kpi__meta">نیازمند بررسی توکن یا دسترسی مدیر ربات</div>
         </Card>
 
-        {/* KPI 3: Overall Success Rate — فاز ۱۴: ردیف بالایی (نماد + حلقه + نشان) طبق درخواست کاربر حذف شد */}
+        {/* KPI 3: Overall Success Rate — فاز ۱۵: نماد 🎯 + نوع پایداری بدون حلقهٔ تکرار (به درخواست کاربر) */}
         <Card className="analytics-kpi analytics-kpi--ring">
+          <div className="analytics-kpi__top">
+            <div className="analytics-kpi__glyph">🎯</div>
+            {successRate === null ? (
+              <Badge tone="muted">بدون داده</Badge>
+            ) : (
+              <Badge tone={successRate >= 90 ? 'success' : successRate >= 70 ? 'brand' : 'danger'}>
+                {successRate >= 90 ? 'پایداری عالی' : successRate >= 70 ? 'پایداری مطلوب' : 'نیازمند بررسی'}
+              </Badge>
+            )}
+          </div>
           <div className="analytics-kpi__value">{successRate === null ? '—' : `${number(successRate)}٪`}</div>
           <div className="analytics-kpi__label">نرخ کلی موفقیت</div>
           <div className="analytics-kpi__meta">

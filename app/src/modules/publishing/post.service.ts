@@ -198,6 +198,15 @@ async function resolvePostMediaIds(
     throw new AppError(ERR.VALIDATION('حجم مجموع تصاویر یک پست نباید بیشتر از ۲۰ مگابایت باشد.'));
   }
   const videos = rows.filter((row) => row.mime === 'video/mp4');
+  // فاز ۱۵: سقف حجم ویدئو از تنظیمات مدیر سایت (پیش‌فرض ۸ مگابایت).
+  if (videos.length > 0) {
+    const { getMediaSettings } = await import('../admin/system-settings.service.js');
+    const mediaLimits = await getMediaSettings();
+    const oversizedVideo = videos.find((v) => v.sizeBytes > mediaLimits.videoMaxMb * 1024 * 1024);
+    if (oversizedVideo) {
+      throw new AppError(ERR.VALIDATION(`حجم ویدئو حداکثر ${mediaLimits.videoMaxMb} مگابایت است (تنظیم مدیر سایت).`));
+    }
+  }
   if (rows.some((row) => !(row.mime.startsWith('image/') || row.mime === 'video/mp4'))) {
     throw new AppError(ERR.VALIDATION('برای انتشار فقط تصویر یا ویدئوی MP4 قابل استفاده است.'));
   }

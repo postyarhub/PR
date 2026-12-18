@@ -635,6 +635,61 @@ export interface StoredAiProvider {
   apiKeyEncrypted?: string;
   builtIn?: boolean;
 }
+/** فاز ۱۵: قاعدهٔ اعلان خودکار اتمام اشتراک. */
+export interface NotifyRule { id: string; name: string; enabled: boolean; daysBefore: number[]; planId: string; channels: Array<'inapp' | 'telegram' | 'bale' | 'rubika'>; titleTemplate: string; bodyTemplate: string; ctaLink: string }
+export interface NotifySettings { rules: NotifyRule[] }
+
+function sanitizeNotifyRules(raw: unknown): NotifyRule[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NotifyRule[] = [];
+  for (const item of raw.slice(0, 10)) {
+    const r = (item ?? {}) as Partial<NotifyRule>;
+    const channels = Array.isArray(r.channels) ? r.channels.filter((c): c is NotifyRule['channels'][number] => c === 'inapp' || c === 'telegram' || c === 'bale' || c === 'rubika') : [];
+    const days = Array.isArray(r.daysBefore) ? r.daysBefore.filter((d) => Number.isInteger(d) && d >= 0 && d <= 60).slice(0, 5) : [];
+    const title = typeof r.titleTemplate === 'string' && r.titleTemplate.trim() ? r.titleTemplate.trim().slice(0, 120) : 'یادآوری تمدید اشتراک';
+    const body = typeof r.bodyTemplate === 'string' && r.bodyTemplate.trim() ? r.bodyTemplate.trim().slice(0, 800) : 'اشتراک {plan} شما {days} روز دیگر، در تاریخ {date} به پایان می‌رسد. تمدید: {link}';
+    const cta = typeof r.ctaLink === 'string' && r.ctaLink.trim().startsWith('https://') ? r.ctaLink.trim().slice(0, 200) : 'https://postyarhub.ir/dashboard/subscription';
+    out.push({
+      id: typeof r.id === 'string' && r.id.trim() ? r.id.trim().slice(0, 40) : `rule-${out.length + 1}`,
+      name: typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 60) : 'قاعدهٔ اعلان',
+      enabled: r.enabled !== false,
+      daysBefore: days,
+      planId: typeof r.planId === 'string' ? r.planId.trim().slice(0, 40) : '',
+      channels,
+      titleTemplate: title,
+      bodyTemplate: body,
+      ctaLink: cta,
+    });
+  }
+  return out;
+}
+
+export async function getNotifySettings(): Promise<NotifySettings> {
+  const doc = await readSettingDoc('notify');
+  return { rules: sanitizeNotifyRules(doc.rules) };
+}
+
+export async function saveNotifySettings(patch: { rules: NotifyRule[] }): Promise<NotifySettings> {
+  await upsertSetting('notify', { rules: sanitizeNotifyRules(patch.rules) });
+  return getNotifySettings();
+}
+
+/** فاز ۱۵: محدودیت‌های رسانه — سقف حجم ویدئو از پنل مدیریت. */
+export interface MediaSettings { videoMaxMb: number }
+
+export async function getMediaSettings(): Promise<MediaSettings> {
+  const doc = await readSettingDoc('media');
+  const v = Number(doc.videoMaxMb);
+  return { videoMaxMb: Number.isFinite(v) && v >= 1 && v <= 200 ? Math.floor(v) : 8 };
+}
+
+export async function saveMediaSettings(patch: { videoMaxMb: number }): Promise<MediaSettings> {
+  const v = Number(patch.videoMaxMb);
+  const videoMaxMb = Number.isFinite(v) && v >= 1 && v <= 200 ? Math.floor(v) : 8;
+  await upsertSetting('media', { videoMaxMb });
+  return { videoMaxMb };
+}
+
 export interface AiSettings { defaultProvider: string; providers: Array<StoredAiProvider & { hasApiKey: boolean; apiKeyMasked: string }> }
 export interface AiSettingsPatch { default_provider?: string }
 

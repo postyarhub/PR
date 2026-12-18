@@ -27,6 +27,9 @@ export default function AdminSettingsGeneral() {
   const [termsNoteFa, setTermsNoteFa] = useState('');
   const [maintenanceEnabled, setMaintenanceEnabled] = useState(false);
   const [maintenanceMessageFa, setMaintenanceMessageFa] = useState('');
+  // فاز ۱۵: محدودیت‌های رسانه
+  const [videoMaxMb, setVideoMaxMb] = useState(8);
+  const [mediaSaving, setMediaSaving] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -54,6 +57,30 @@ export default function AdminSettingsGeneral() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // فاز ۱۵: بارگیری و ذخیرهٔ محدودیت‌های رسانه
+  useEffect(() => {
+    api.get<{ videoMaxMb?: number }>('/api/v1/admin/settings/media')
+      .then((d) => { if (typeof d.videoMaxMb === 'number' && d.videoMaxMb >= 1) setVideoMaxMb(d.videoMaxMb); })
+      .catch(() => undefined);
+  }, []);
+
+  const saveMedia = async () => {
+    const v = Number(videoMaxMb);
+    if (!Number.isInteger(v) || v < 1 || v > 200) {
+      toast.error('سقف حجم ویدئو باید عددی بین ۱ تا ۲۰۰ مگابایت باشد.');
+      return;
+    }
+    setMediaSaving(true);
+    try {
+      await api.put('/api/v1/admin/settings/media', { videoMaxMb: v });
+      toast.success('محدودیت‌های رسانه ذخیره شد؛ فرم انتشار پست و اعتبارسنجی سرور همزمان از همین سقف استفاده می‌کنند.');
+    } catch (err) {
+      toast.error(errText(err, 'ذخیرهٔ محدودیت‌های رسانه ناموفق بود.'));
+    } finally {
+      setMediaSaving(false);
+    }
+  };
 
   const save = async () => {
     if (!siteNameFa.trim()) {
@@ -177,6 +204,22 @@ export default function AdminSettingsGeneral() {
             </Field>
           </div>
         </fieldset>
+      </Card>
+
+      {/* فاز ۱۵: محدودیت‌های رسانه — سقف حجم ویدئو */}
+      <Card>
+        <fieldset className="adm-fset">
+          <legend>محدودیت‌های رسانه</legend>
+          <p className="adm-fset__desc">سقف حجم ویدئو در انتشار پست — هم فرم انتشار و هم اعتبارسنجی سرور از همین مقدار استفاده می‌کنند (تصاویر روی سقف ۸ مگابایت و مجموع ۲۰ مگابایت می‌مانند).</p>
+          <div className="adm-form-grid">
+            <Field label="سقف حجم ویدئو (مگابایت)" hint="بین ۱ تا ۲۰۰ مگابایت؛ پیش‌فرض ۸. متن راهنمای داخل فرم انتشار هم خودکار به‌روز می‌شود.">
+              <Input dir="ltr" style={{ textAlign: 'left' }} type="number" min={1} max={200} value={videoMaxMb} onChange={(e) => setVideoMaxMb(Number(e.target.value))} />
+            </Field>
+          </div>
+        </fieldset>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 10 }}>
+          <Button onClick={() => void saveMedia()} loading={mediaSaving}>ذخیرهٔ محدودیت‌های رسانه</Button>
+        </div>
       </Card>
 
       <Card className="adm-savebar">
